@@ -1,0 +1,92 @@
+package webhook
+
+import (
+	"bytes"
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"regexp"
+	"time"
+)
+
+var feishuHook = regexp.MustCompile(`^/open-apis/bot/v2/hook/[0-9A-Fa-f-]{36}$`)
+
+type FeishuSender struct {
+	db     *sql.DB
+	url    string
+	client *http.Client
+}
+
+func NewFeishuSender(db *sql.DB, endpoint string) (*FeishuSender, error) {
+	if endpoint == "" {
+		return nil, nil
+	}
+	u, err := url.Parse(endpoint)
+	if err != nil || u.Scheme != "https" || u.Host != "open.feishu.cn" || u.User != nil ||
+		u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || !feishuHook.MatchString(u.EscapedPath()) {
+		return nil, errors.New("invalid TG_FEISHU_WEBHOOK_URL")
+	}
+	return &FeishuSender{db: db, url: u.String(), client: &http.Client{
+		Timeout:       5 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}}, nil
+}
+
+func (f *FeishuSender) Tick(ctx context.Context, now time.Time) error {
+	var alertID int64
+	err := f.db.QueryRowContext(ctx, `UPDATE feishu_outbox
+ SET attempts=attempts+1, available_at_ms=?
+ WHERE alert_id=(SELECT alert_id FROM feishu_outbox
+   WHERE sent_at_ms IS NULL AND attempts<5 AND available_at_ms<=? ORDER BY alert_id LIMIT 1)
+ RETURNING alert_id`, now.Add(time.Minute).UnixMilli(), now.UnixMilli()).Scan(&alertID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var strategy, payload string
+	if err := f.db.QueryRowContext(ctx, "SELECT strategy_id,payload FROM webhook_alerts WHERE id=?", alertID).Scan(&strategy, &payload); err != nil {
+		return err
+	}
+	var sig signal
+	if err := json.Unmarshal([]byte(payload), &sig); err != nil {
+		return err
+	}
+	msg := fmt.Sprintf("TradingGateway 已接收信号\n策略：%s\n标的：%s\n操作：%s\n信号：%s\n时间：%s",
+		strategy, sig.Symbol, sig.Action, sig.ID, sig.Timestamp.UTC().Format(time.RFC3339))
+	if sig.Reason != "" {
+		msg += "\n来源：" + sig.Reason
+	}
+	if sig.TriggerPrice != "" {
+		msg += "\n触发价格：" + sig.TriggerPrice
+	}
+	body, err := json.Marshal(map[string]any{"msg_type": "text", "content": map[string]string{"text": msg}})
+	if err != nil {
+		return err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, f.url, bytes.NewReader(body))
+	if err != nil {
+		return errors.New("could not prepare Feishu notification")
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := f.client.Do(req)
+	if err != nil {
+		return errors.New("Feishu notification transport failed")
+	}
+	defer resp.Body.Close()
+	var result struct {
+		Code *int `json:"code"`
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 ||
+		json.NewDecoder(io.LimitReader(resp.Body, 8<<10)).Decode(&result) != nil || result.Code == nil || *result.Code != 0 {
+		return errors.New("Feishu notification rejected")
+	}
+	_, err = f.db.ExecContext(ctx, "UPDATE feishu_outbox SET sent_at_ms=? WHERE alert_id=?", time.Now().UnixMilli(), alertID)
+	return err
+}

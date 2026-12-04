@@ -35,14 +35,16 @@ type Strategy struct {
 }
 
 type signal struct {
-	ID        string    `json:"signal_id"`
-	Symbol    string    `json:"symbol"`
-	Action    string    `json:"action"`
-	OrderType string    `json:"order_type,omitempty"`
-	Quantity  string    `json:"quantity,omitempty"`
-	Price     string    `json:"price,omitempty"`
-	OrderID   string    `json:"order_id,omitempty"`
-	Timestamp time.Time `json:"timestamp"`
+	ID           string    `json:"signal_id"`
+	Symbol       string    `json:"symbol"`
+	Action       string    `json:"action"`
+	OrderType    string    `json:"order_type,omitempty"`
+	Quantity     string    `json:"quantity,omitempty"`
+	Price        string    `json:"price,omitempty"`
+	OrderID      string    `json:"order_id,omitempty"`
+	Reason       string    `json:"reason,omitempty"`
+	TriggerPrice string    `json:"trigger_price,omitempty"`
+	Timestamp    time.Time `json:"timestamp"`
 }
 
 type rate struct {
@@ -51,12 +53,13 @@ type rate struct {
 }
 
 type receiver struct {
-	db     *sql.DB
-	lookup func(context.Context, string) ([32]byte, []Binding, bool, error)
-	window time.Duration
-	now    func() time.Time
-	mu     sync.Mutex
-	rates  map[string]rate
+	db          *sql.DB
+	lookup      func(context.Context, string) ([32]byte, []Binding, bool, error)
+	window      time.Duration
+	now         func() time.Time
+	mu          sync.Mutex
+	rates       map[string]rate
+	queueFeishu bool
 }
 
 const maxBody = 8 << 10
@@ -73,7 +76,7 @@ func New(db *sql.DB, strategies map[string]Strategy, window time.Duration, now f
 	return &receiver{db: db, lookup: lookup, window: window, now: now, rates: make(map[string]rate)}
 }
 
-func NewPersistent(db *sql.DB, window time.Duration, now func() time.Time) http.Handler {
+func NewPersistent(db *sql.DB, window time.Duration, now func() time.Time, queueFeishu bool) http.Handler {
 	lookup := func(ctx context.Context, id string) ([32]byte, []Binding, bool, error) {
 		var digest [32]byte
 		var stored []byte
@@ -90,7 +93,7 @@ func NewPersistent(db *sql.DB, window time.Duration, now func() time.Time) http.
 		err = json.Unmarshal([]byte(routes), &bindings)
 		return digest, bindings, len(stored) == len(digest), err
 	}
-	return &receiver{db: db, lookup: lookup, window: window, now: now, rates: make(map[string]rate)}
+	return &receiver{db: db, lookup: lookup, window: window, now: now, rates: make(map[string]rate), queueFeishu: queueFeishu}
 }
 
 func (h *receiver) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -178,6 +181,14 @@ func (s signal) valid() bool {
 	if !identifier.MatchString(s.ID) || !symbolPattern.MatchString(s.Symbol) || s.Timestamp.IsZero() {
 		return false
 	}
+	switch s.Reason {
+	case "", "entry_breakout", "entry_breakdown", "protective_stop", "ma_exit":
+	default:
+		return false
+	}
+	if s.TriggerPrice != "" && !positive(s.TriggerPrice) {
+		return false
+	}
 	switch s.Action {
 	case "cancel":
 		return identifier.MatchString(s.OrderID) && s.OrderType == "" && s.Quantity == "" && s.Price == ""
@@ -230,6 +241,11 @@ func (h *receiver) persist(ctx context.Context, strategy string, s signal, bindi
 		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO execution_tasks (alert_id, binding_id, account_id, market, status, error_code, route)
     VALUES (?, ?, ?, ?, ?, ?, ?)`, id, binding.ID, binding.Account, binding.Market, status, reason, string(route)); err != nil {
+			return false, err
+		}
+	}
+	if h.queueFeishu {
+		if _, err := tx.ExecContext(ctx, "INSERT INTO feishu_outbox (alert_id) VALUES (?)", id); err != nil {
 			return false, err
 		}
 	}

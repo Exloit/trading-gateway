@@ -25,7 +25,7 @@ func Migrate(ctx context.Context, db *sql.DB) error {
  )`); err != nil {
 		return fmt.Errorf("initialize schema migrations: %w", err)
 	}
-	for index, file := range []string{"migrations/001_settings.sql", "migrations/002_webhook.sql", "migrations/003_simulation.sql", "migrations/004_accounts.sql", "migrations/005_intents.sql", "migrations/006_strategies.sql", "migrations/007_order_cancellation.sql", "migrations/008_account_network.sql", "migrations/009_reversal.sql", "migrations/010_portfolio_margin.sql"} {
+	for index, file := range []string{"migrations/001_settings.sql", "migrations/002_webhook.sql", "migrations/003_simulation.sql", "migrations/004_accounts.sql", "migrations/005_intents.sql", "migrations/006_strategies.sql", "migrations/007_order_cancellation.sql", "migrations/008_account_network.sql", "migrations/009_reversal.sql", "migrations/010_portfolio_margin.sql", "migrations/011_feishu_outbox.sql"} {
 		version := index + 1
 		var applied bool
 		err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM schema_migrations WHERE version = ?)", version).Scan(&applied)

@@ -64,6 +64,10 @@ func run(ctx context.Context, logger *slog.Logger, backup string) error {
 		return err
 	}
 
+	feishu, err := webhook.NewFeishuSender(db, os.Getenv("TG_FEISHU_WEBHOOK_URL"))
+	if err != nil {
+		return err
+	}
 	if err := simulation.Initialize(ctx, db, cfg.SimulatedAccounts); err != nil {
 		return fmt.Errorf("initialize simulator: %w", err)
 	}
@@ -168,7 +172,7 @@ func run(ctx context.Context, logger *slog.Logger, backup string) error {
 		}
 		fmt.Fprintln(w, `{"status":"ok"}`)
 	})
-	mux.Handle("POST /api/v1/webhook/{strategy_id}", webhook.NewPersistent(db, cfg.SignalWindow(), time.Now))
+	mux.Handle("POST /api/v1/webhook/{strategy_id}", webhook.NewPersistent(db, cfg.SignalWindow(), time.Now, feishu != nil))
 	addr := cfg.Listen
 	server := &http.Server{
 		Addr: addr, Handler: mux, ReadHeaderTimeout: 5 * time.Second,
@@ -176,6 +180,22 @@ func run(ctx context.Context, logger *slog.Logger, backup string) error {
 	}
 	workerCtx, stopWorker := context.WithCancel(ctx)
 	var workers sync.WaitGroup
+	if feishu != nil {
+		workers.Go(func() {
+			ticker := time.NewTicker(time.Second)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-workerCtx.Done():
+					return
+				case <-ticker.C:
+					if err := feishu.Tick(workerCtx, time.Now()); err != nil && workerCtx.Err() == nil {
+						logger.Warn("Feishu notification attempt failed")
+					}
+				}
+			}
+		})
+	}
 	for _, exchangeWorker := range exchangeWorkers {
 		workers.Go(func() {
 			ticker := time.NewTicker(3 * time.Second)
