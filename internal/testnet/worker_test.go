@@ -119,7 +119,7 @@ func assertState(t *testing.T, db *sql.DB, want string) {
 }
 
 func TestPreparationRequiresExplicitSymbolMapping(t *testing.T) {
-	_, err := prepare(&venueStub{}, alert{Symbol: "BTC/USDT"}, webhook.Binding{})
+	_, err := prepare(&venueStub{}, alert{Symbol: "BTC/USDT"}, webhook.Binding{}, false)
 	if err == nil {
 		t.Fatal("unmapped symbol was accepted")
 	}

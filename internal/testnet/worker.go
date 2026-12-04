@@ -107,9 +107,10 @@ func (w *Worker) Tick(ctx context.Context) error {
 		return err
 	}
 
-	var payload, binding string
-	if err := w.db.QueryRowContext(ctx, `SELECT a.payload,t.route FROM execution_tasks t
-  JOIN webhook_alerts a ON a.id=t.alert_id WHERE t.id=?`, lease.ID).Scan(&payload, &binding); err != nil {
+	var payload, binding, followup string
+	if err := w.db.QueryRowContext(ctx, `SELECT a.payload,t.route,COALESCE(parent.reversal_open_action,'') FROM execution_tasks t
+  JOIN webhook_alerts a ON a.id=t.alert_id LEFT JOIN execution_tasks parent ON parent.id=t.reversal_parent_id
+ WHERE t.id=?`, lease.ID).Scan(&payload, &binding, &followup); err != nil {
 		return err
 	}
 	var input alert
@@ -125,9 +126,30 @@ func (w *Worker) Tick(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	req, err := prepare(venue, input, route)
+	var openAction string
+	if followup != "" {
+		input.Action = followup
+	} else if input.Action == "reverse_long" || input.Action == "reverse_short" {
+		if lease.Market != "usdt_perpetual" || input.Type != "market" {
+			return storage.Finish(ctx, w.db, lease, time.Now(), "unsupported_reversal_order")
+		}
+		if (route.QuantityMode == "" || route.QuantityMode == string(executor.SignalQuantity)) && input.Quantity == "" {
+			return storage.Finish(ctx, w.db, lease, time.Now(), "reversal_open_quantity_required")
+		}
+		if input.Action == "reverse_long" {
+			openAction, input.Action = "open_long", "close_short"
+		} else {
+			openAction, input.Action = "open_short", "close_long"
+		}
+		input.Quantity = ""
+		route.QuantityMode, route.QuantityValue = string(executor.SignalQuantity), ""
+	}
+	req, err := prepare(venue, input, route, followup != "")
 	if err != nil {
 		return storage.Finish(ctx, w.db, lease, time.Now(), "testnet_preparation_failed")
+	}
+	if openAction != "" {
+		return executor.SubmitReversalClose(ctx, w.db, venue, lease, req, time.Now(), openAction)
 	}
 	return executor.Submit(ctx, w.db, venue, lease, req, time.Now())
 }
@@ -140,7 +162,7 @@ type alert struct {
 	Quantity string `json:"quantity"`
 }
 
-func prepare(venue Venue, input alert, route webhook.Binding) (exchange.OrderRequest, error) {
+func prepare(venue Venue, input alert, route webhook.Binding, requireFlat bool) (exchange.OrderRequest, error) {
 	symbol, ok := route.Symbols[input.Symbol]
 	if !ok {
 		return exchange.OrderRequest{}, errors.New("no explicit spot symbol mapping")
@@ -186,5 +208,5 @@ func prepare(venue Venue, input alert, route webhook.Binding) (exchange.OrderReq
 	return executor.Prepare(venue, executor.Preparation{Symbol: symbol, Action: input.Action, Type: input.Type,
 		Price: price, Mode: mode, Value: value, MaxNotional: limit, MaxPosition: maxPosition,
 		Perpetual: perpetual, Leverage: route.Leverage, MaxLeverage: 5, MarginMode: marginMode,
-		VerifyPerpetualSettings: perpetual})
+		VerifyPerpetualSettings: perpetual, RequireFlat: requireFlat})
 }

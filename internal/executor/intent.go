@@ -23,6 +23,18 @@ type Venue interface {
 // Submit records ownership of the single submission attempt before calling the venue.
 // The caller must finish sizing and route checks before obtaining a submission intent.
 func Submit(ctx context.Context, db *sql.DB, venue Venue, lease storage.Lease, req exchange.OrderRequest, now time.Time) error {
+	return submit(ctx, db, venue, lease, req, now, "")
+}
+
+func SubmitReversalClose(ctx context.Context, db *sql.DB, venue Venue, lease storage.Lease, req exchange.OrderRequest, now time.Time, openAction string) error {
+	if req.Type != "market" || !req.ReduceOnly ||
+		!((openAction == "open_long" && req.Side == "buy") || (openAction == "open_short" && req.Side == "sell")) {
+		return errors.New("invalid reversal close")
+	}
+	return submit(ctx, db, venue, lease, req, now, openAction)
+}
+
+func submit(ctx context.Context, db *sql.DB, venue Venue, lease storage.Lease, req exchange.OrderRequest, now time.Time, openAction string) error {
 	if req.Symbol == "" || (req.Side != "buy" && req.Side != "sell") ||
 		(req.Type != "market" && req.Type != "limit") || !req.Amount.IsPositive() ||
 		(req.Type == "limit" && !req.Price.IsPositive()) {
@@ -30,7 +42,7 @@ func Submit(ctx context.Context, db *sql.DB, venue Venue, lease storage.Lease, r
 	}
 	hash := sha256.Sum256(fmt.Appendf(nil, "order:%d:%d:%s:%s", lease.ID, lease.AlertID, lease.AccountID, lease.BindingID))
 	req.ClientID = hex.EncodeToString(hash[:16])
-	if err := recordIntent(ctx, db, lease, req, now); err != nil {
+	if err := recordIntent(ctx, db, lease, req, now, openAction); err != nil {
 		return err
 	}
 	if err := ctx.Err(); err != nil {
@@ -39,11 +51,14 @@ func Submit(ctx context.Context, db *sql.DB, venue Venue, lease storage.Lease, r
 	order, err := venue.PlaceOrder(req)
 	if err != nil {
 		order = exchange.Order{Status: "unknown"}
+	} else if openAction != "" && order.Status == "filled" {
+		// Use a separate lookup to confirm the close before scheduling the open.
+		order.Status = "submitted"
 	}
 	return applyObservation(ctx, db, lease.ID, req.ClientID, "", order, now)
 }
 
-func recordIntent(ctx context.Context, db *sql.DB, lease storage.Lease, req exchange.OrderRequest, now time.Time) error {
+func recordIntent(ctx context.Context, db *sql.DB, lease storage.Lease, req exchange.OrderRequest, now time.Time, openAction string) error {
 	payload, err := json.Marshal(req)
 	if err != nil {
 		return err
@@ -53,11 +68,11 @@ func recordIntent(ctx context.Context, db *sql.DB, lease storage.Lease, req exch
 		return err
 	}
 	defer tx.Rollback()
-	result, err := tx.ExecContext(ctx, `UPDATE execution_tasks SET status='reconciling', lease_token=NULL, lease_until_ms=NULL
+	result, err := tx.ExecContext(ctx, `UPDATE execution_tasks SET status='reconciling', lease_token=NULL, lease_until_ms=NULL, reversal_open_action=?
   WHERE id=? AND status='processing' AND lease_token=? AND lease_until_ms>?
     AND alert_id IN (SELECT id FROM webhook_alerts WHERE expires_at_ms>?)
     AND NOT EXISTS (SELECT 1 FROM settings WHERE key='paused' AND value='true')`,
-		lease.ID, lease.Token, now.UnixMilli(), now.UnixMilli())
+		openAction, lease.ID, lease.Token, now.UnixMilli(), now.UnixMilli())
 	if err != nil {
 		return err
 	}
@@ -145,6 +160,37 @@ func applyObservation(ctx context.Context, db *sql.DB, id int64, clientID, known
 		taskState, reason = "rejected", "exchange_rejected"
 	}
 	if taskState != "" {
+		var followup string
+		if err := tx.QueryRowContext(ctx, "SELECT reversal_open_action FROM execution_tasks WHERE id=?", id).Scan(&followup); err != nil {
+			return err
+		}
+		if followup != "" && o.Status == "cancelled" {
+			taskState, reason = "failed", "reversal_close_cancelled"
+		}
+		if followup != "" && o.Status == "filled" {
+			var payload string
+			var cancelRequested bool
+			if err := tx.QueryRowContext(ctx, "SELECT request,cancel_requested_at_ms IS NOT NULL FROM execution_intents WHERE task_id=?", id).Scan(&payload, &cancelRequested); err != nil {
+				return err
+			}
+			var closeRequest exchange.OrderRequest
+			if err := json.Unmarshal([]byte(payload), &closeRequest); err != nil {
+				return err
+			}
+			if cancelRequested {
+				taskState, reason = "failed", "reversal_close_cancel_requested"
+			} else if o.Filled.Equal(closeRequest.Amount) {
+				// Binding IDs from the Webhook API cannot contain a colon.
+				if _, err := tx.ExecContext(ctx, `INSERT INTO execution_tasks
+ (alert_id,binding_id,account_id,market,status,route,reversal_parent_id)
+ SELECT alert_id,binding_id || ':reversal-open',account_id,market,'pending',route,id
+ FROM execution_tasks WHERE id=? AND status='reconciling'`, id); err != nil {
+					return err
+				}
+			} else {
+				taskState, reason = "failed", "reversal_close_fill_mismatch"
+			}
+		}
 		if _, err := tx.ExecContext(ctx, "UPDATE execution_tasks SET status=?,error_code=? WHERE id=? AND status='reconciling'", taskState, reason, id); err != nil {
 			return err
 		}

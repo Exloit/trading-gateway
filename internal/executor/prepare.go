@@ -26,6 +26,7 @@ type Preparation struct {
 	Leverage                int64
 	MaxLeverage             int64
 	VerifyPerpetualSettings bool
+	RequireFlat             bool
 	MarginMode              string
 	MaxNotional             decimal.Decimal
 	MaxPosition             decimal.Decimal
@@ -84,6 +85,9 @@ func Prepare(venue MarketVenue, in Preparation) (exchange.OrderRequest, error) {
 			return exchange.OrderRequest{}, errors.New("position or margin mode does not match route")
 		}
 		position = p.BaseQuantity
+		if in.RequireFlat && !position.IsZero() {
+			return exchange.OrderRequest{}, errors.New("reversal requires a flat position")
+		}
 	} else {
 		position, err = venue.GetBalance(instrument.Base)
 		if err != nil {

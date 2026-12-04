@@ -94,7 +94,7 @@ func claim(ctx context.Context, db *sql.DB, now time.Time, ttl time.Duration, ac
         )
       ))
       AND NOT EXISTS (SELECT 1 FROM settings WHERE key = 'paused' AND value = 'true')
-    ORDER BY id LIMIT 1)
+    ORDER BY candidate.reversal_parent_id IS NULL, candidate.id LIMIT 1)
    RETURNING id, alert_id, binding_id, account_id, market, lease_token`,
 		token, now.Add(ttl).UnixMilli(), millis, accountID, accountID, testnetVenue, testnetMarket, testnetVenue, network, millis).Scan(&lease.ID, &lease.AlertID, &lease.BindingID, &lease.AccountID, &lease.Market, &lease.Token)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
