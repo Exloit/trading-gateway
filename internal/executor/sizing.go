@@ -9,12 +9,13 @@ import (
 type Mode string
 
 const (
-	FixedQuantity  Mode = "fixed_base"
-	FixedNotional  Mode = "fixed_notional"
-	FixedMargin    Mode = "fixed_margin"
-	BalancePercent Mode = "balance_percent"
-	SignalQuantity Mode = "signal_quantity"
-	TargetPosition Mode = "target_position"
+	FixedQuantity   Mode = "fixed_base"
+	FixedNotional   Mode = "fixed_notional"
+	FixedMargin     Mode = "fixed_margin"
+	BalancePercent  Mode = "balance_percent"
+	SignalQuantity  Mode = "signal_quantity"
+	TargetPosition  Mode = "target_position"
+	positionPercent Mode = "position_percent"
 )
 
 type Sizing struct {
@@ -43,6 +44,39 @@ type Sized struct {
 	Amount   decimal.Decimal
 	Base     decimal.Decimal
 	Notional decimal.Decimal
+}
+
+// ResolveQuantity selects a quantity source before applying exchange rules.
+func ResolveQuantity(routeMode, routeValue, quantity, percent string, reduceOnly bool) (Mode, decimal.Decimal, error) {
+	mode := Mode(routeMode)
+	if mode == "" {
+		mode = SignalQuantity
+	}
+	if percent != "" {
+		if quantity != "" || (!reduceOnly && mode != SignalQuantity) {
+			return "", decimal.Zero, errors.New("signal percentage conflicts with configured quantity")
+		}
+		value, err := decimal.NewFromString(percent)
+		if err != nil || !value.IsPositive() || value.GreaterThan(decimal.NewFromInt(100)) {
+			return "", decimal.Zero, errors.New("invalid signal percentage")
+		}
+		if reduceOnly {
+			return positionPercent, value, nil
+		}
+		return BalancePercent, value, nil
+	}
+	if reduceOnly && mode == BalancePercent {
+		mode = SignalQuantity
+	}
+	raw := routeValue
+	if mode == SignalQuantity {
+		raw = quantity
+		if reduceOnly && raw == "" {
+			return mode, decimal.Zero, nil
+		}
+	}
+	value, err := decimal.NewFromString(raw)
+	return mode, value, err
 }
 
 // Size converts a route's quantity mode into a validated exchange order amount.
@@ -76,6 +110,11 @@ func Size(in Sizing) (Sized, error) {
 			return Sized{}, errors.New("fixed margin requires a perpetual opening order")
 		}
 		base = divideDown(in.Value.Mul(leverage), in.Price)
+	case positionPercent:
+		if !in.ReduceOnly || !in.Value.IsPositive() || in.Value.GreaterThan(decimal.NewFromInt(100)) {
+			return Sized{}, errors.New("invalid close percentage")
+		}
+		base = in.Position.Abs().Mul(in.Value).Shift(-2)
 	case BalancePercent:
 		if !in.Value.IsPositive() || in.Value.GreaterThan(decimal.NewFromInt(100)) || in.ReduceOnly {
 			return Sized{}, errors.New("invalid balance percentage mode")

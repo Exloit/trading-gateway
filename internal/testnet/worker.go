@@ -156,7 +156,7 @@ func (w *Worker) Tick(ctx context.Context) error {
 		if lease.Market != "usdt_perpetual" || input.Type != "market" {
 			return storage.Finish(ctx, w.db, lease, time.Now(), "unsupported_reversal_order")
 		}
-		if (route.QuantityMode == "" || route.QuantityMode == string(executor.SignalQuantity)) && input.Quantity == "" {
+		if _, _, err := executor.ResolveQuantity(route.QuantityMode, route.QuantityValue, input.Quantity, input.QuantityPercent, false); err != nil {
 			return storage.Finish(ctx, w.db, lease, time.Now(), "reversal_open_quantity_required")
 		}
 		if input.Action == "reverse_long" {
@@ -164,7 +164,7 @@ func (w *Worker) Tick(ctx context.Context) error {
 		} else {
 			openAction, input.Action = "open_short", "close_long"
 		}
-		input.Quantity = ""
+		input.Quantity, input.QuantityPercent = "", ""
 		route.QuantityMode, route.QuantityValue = string(executor.SignalQuantity), ""
 	}
 	req, err := w.prepare(venue, input, route, followup != "")
@@ -178,11 +178,12 @@ func (w *Worker) Tick(ctx context.Context) error {
 }
 
 type alert struct {
-	Symbol   string `json:"symbol"`
-	Action   string `json:"action"`
-	Type     string `json:"order_type"`
-	Price    string `json:"price"`
-	Quantity string `json:"quantity"`
+	Symbol          string `json:"symbol"`
+	Action          string `json:"action"`
+	Type            string `json:"order_type"`
+	Price           string `json:"price"`
+	Quantity        string `json:"quantity"`
+	QuantityPercent string `json:"quantity_percent"`
 }
 
 func (w *Worker) prepare(venue Venue, input alert, route webhook.Binding, requireFlat bool) (exchange.OrderRequest, error) {
@@ -194,15 +195,8 @@ func (w *Worker) prepare(venue Venue, input alert, route webhook.Binding, requir
 	if err != nil || !limit.IsPositive() {
 		return exchange.OrderRequest{}, errors.New("positive spot notional limit required")
 	}
-	mode := executor.Mode(route.QuantityMode)
-	quantity := route.QuantityValue
-	if mode == "" || mode == executor.SignalQuantity {
-		mode, quantity = executor.SignalQuantity, input.Quantity
-	}
-	value := decimal.Zero
-	if quantity != "" || (input.Action != "close_long" && input.Action != "close_short") {
-		value, err = decimal.NewFromString(quantity)
-	}
+	reduceOnly := input.Action == "close_long" || input.Action == "close_short"
+	mode, value, err := executor.ResolveQuantity(route.QuantityMode, route.QuantityValue, input.Quantity, input.QuantityPercent, reduceOnly)
 	if err != nil {
 		return exchange.OrderRequest{}, err
 	}

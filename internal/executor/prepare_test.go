@@ -41,3 +41,35 @@ func TestPrepareRequiresVerifiedOneWayMode(t *testing.T) {
 		t.Fatal("hedged order accepted")
 	}
 }
+
+func TestPrepareGatewayQuantityPercent(t *testing.T) {
+	base := Preparation{Symbol: "BTC/USDT:USDT", Type: "market", Perpetual: true,
+		Leverage: 2, MarginMode: "cross", MaxNotional: n("2000")}
+	for _, tc := range []struct {
+		action, percentage, want string
+		reduce                   bool
+	}{
+		{"open_long", "25", "0.99", false},
+		{"close_long", "50", "1", true},
+		{"close_long", "100", "2", true},
+	} {
+		in := base
+		in.Action = tc.action
+		mode, value, err := ResolveQuantity("", "", "", tc.percentage, tc.reduce)
+		if err != nil {
+			t.Fatal(err)
+		}
+		in.Mode, in.Value = mode, value
+		req, err := Prepare(preparedMarket{}, in)
+		if err != nil || !req.Amount.Equal(n(tc.want)) || req.ReduceOnly != tc.reduce {
+			t.Fatalf("%s %s%%: request=%+v err=%v", tc.action, tc.percentage, req, err)
+		}
+	}
+	mode, value, err := ResolveQuantity("balance_percent", "100", "", "", true)
+	if err != nil || mode != SignalQuantity || !value.IsZero() {
+		t.Fatal("balance percent route could not request a full close")
+	}
+	if _, _, err := ResolveQuantity("fixed_base", "0.1", "", "100", false); err == nil {
+		t.Fatal("percentage bypassed fixed route sizing")
+	}
+}

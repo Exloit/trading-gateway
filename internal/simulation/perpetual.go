@@ -16,12 +16,13 @@ import (
 )
 
 type alertOrder struct {
-	Symbol    string `json:"symbol"`
-	Action    string `json:"action"`
-	OrderType string `json:"order_type"`
-	Quantity  string `json:"quantity"`
-	Price     string `json:"price"`
-	OrderID   string `json:"order_id"`
+	Symbol          string `json:"symbol"`
+	Action          string `json:"action"`
+	OrderType       string `json:"order_type"`
+	Quantity        string `json:"quantity"`
+	QuantityPercent string `json:"quantity_percent"`
+	Price           string `json:"price"`
+	OrderID         string `json:"order_id"`
 }
 
 type perpetualPosition struct {
@@ -73,10 +74,10 @@ func executePerpetual(ctx context.Context, tx *sql.Tx, lease storage.Lease, orde
 	size := executor.Sizing{Perpetual: true, Value: decimal.Zero, Price: price, AmountStep: step,
 		ContractSize: contract, MaximumNotional: cap, MaximumPosition: maximumPosition, Leverage: decimal.NewFromInt(leverage),
 	}
-	mode := executor.Mode(route.QuantityMode)
-	raw := route.QuantityValue
-	if mode == "" || mode == executor.SignalQuantity {
-		mode, raw = executor.SignalQuantity, order.Quantity
+	closeOnly := order.Action == "close_long" || order.Action == "close_short"
+	mode, value, err := executor.ResolveQuantity(route.QuantityMode, route.QuantityValue, order.Quantity, order.QuantityPercent, closeOnly)
+	if err != nil {
+		return settle(ctx, tx, lease.ID, "rejected", "invalid_quantity")
 	}
 	leg := 1
 	targetSide := "buy"
@@ -104,16 +105,11 @@ func executePerpetual(ctx context.Context, tx *sql.Tx, lease storage.Lease, orde
 		p, available = remaining, funds
 		leg++
 	}
-	closeOnly := order.Action == "close_long" || order.Action == "close_short"
 	if !closeOnly && leg == 1 && !p.base.IsZero() && p.leverage != leverage {
 		return settle(ctx, tx, lease.ID, "rejected", "leverage_change_with_open_position")
 	}
-	if closeOnly && raw == "" && mode == executor.SignalQuantity {
-		raw = p.base.Abs().String()
-	}
-	value, err := parse(raw)
-	if err != nil {
-		return settle(ctx, tx, lease.ID, "rejected", "invalid_quantity")
+	if closeOnly && mode == executor.SignalQuantity && value.IsZero() {
+		value = p.base.Abs()
 	}
 	size.Mode, size.Value, size.Side, size.ReduceOnly = mode, value, targetSide, closeOnly
 	size.Position = p.base

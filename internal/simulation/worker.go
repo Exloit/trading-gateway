@@ -199,12 +199,7 @@ func execute(ctx context.Context, db *sql.DB, lease storage.Lease, account Accou
 			return settle(ctx, tx, lease.ID, "rejected", "invalid_route_position_limit")
 		}
 	}
-	mode := executor.Mode(route.QuantityMode)
-	rawQuantity := route.QuantityValue
-	if mode == "" || mode == executor.SignalQuantity {
-		mode, rawQuantity = executor.SignalQuantity, order.Quantity
-	}
-	value, err := parse(rawQuantity)
+	mode, value, err := executor.ResolveQuantity(route.QuantityMode, route.QuantityValue, order.Quantity, order.QuantityPercent, false)
 	if err != nil {
 		return settle(ctx, tx, lease.ID, "rejected", "invalid_quantity")
 	}

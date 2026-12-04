@@ -37,18 +37,19 @@ type Strategy struct {
 }
 
 type signal struct {
-	ID           string    `json:"signal_id"`
-	Symbol       string    `json:"symbol"`
-	Action       string    `json:"action"`
-	OrderType    string    `json:"order_type,omitempty"`
-	Quantity     string    `json:"quantity,omitempty"`
-	Price        string    `json:"price,omitempty"`
-	OrderID      string    `json:"order_id,omitempty"`
-	Reason       string    `json:"reason,omitempty"`
-	SourceTicker string    `json:"source_ticker,omitempty"`
-	SourceName   string    `json:"source_name,omitempty"`
-	TriggerPrice string    `json:"trigger_price,omitempty"`
-	Timestamp    time.Time `json:"timestamp"`
+	ID              string    `json:"signal_id"`
+	Symbol          string    `json:"symbol"`
+	Action          string    `json:"action"`
+	OrderType       string    `json:"order_type,omitempty"`
+	Quantity        string    `json:"quantity,omitempty"`
+	QuantityPercent string    `json:"quantity_percent,omitempty"`
+	Price           string    `json:"price,omitempty"`
+	OrderID         string    `json:"order_id,omitempty"`
+	Reason          string    `json:"reason,omitempty"`
+	SourceTicker    string    `json:"source_ticker,omitempty"`
+	SourceName      string    `json:"source_name,omitempty"`
+	TriggerPrice    string    `json:"trigger_price,omitempty"`
+	Timestamp       time.Time `json:"timestamp"`
 }
 
 type rate struct {
@@ -198,9 +199,15 @@ func (s signal) valid() bool {
 	if s.TriggerPrice != "" && !positive(s.TriggerPrice) {
 		return false
 	}
+	if s.QuantityPercent != "" {
+		value, err := decimal.NewFromString(s.QuantityPercent)
+		if s.Quantity != "" || !positive(s.QuantityPercent) || err != nil || value.GreaterThan(decimal.NewFromInt(100)) {
+			return false
+		}
+	}
 	switch s.Action {
 	case "cancel":
-		return identifier.MatchString(s.OrderID) && s.OrderType == "" && s.Quantity == "" && s.Price == ""
+		return identifier.MatchString(s.OrderID) && s.OrderType == "" && s.Quantity == "" && s.QuantityPercent == "" && s.Price == ""
 	case "buy", "sell", "open_long", "open_short", "close_long", "close_short", "reverse_long", "reverse_short":
 	default:
 		return false
