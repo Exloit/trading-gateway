@@ -24,7 +24,7 @@ type Preparation struct {
 	Value                   decimal.Decimal
 	Perpetual               bool
 	Leverage                int64
-	MaxLeverage             int64
+	MaxLeverage             int64 // Zero disables the local leverage cap.
 	VerifyPerpetualSettings bool
 	RequireFlat             bool
 	AllowHedgeMode          bool
@@ -69,7 +69,7 @@ func Prepare(venue MarketVenue, in Preparation) (exchange.OrderRequest, error) {
 	var position, available decimal.Decimal
 	var positionSide string
 	if in.Perpetual {
-		if in.Leverage < 1 || in.MaxLeverage < in.Leverage || (in.MarginMode != "cross" && in.MarginMode != "isolated") {
+		if in.Leverage < 1 || (in.MaxLeverage > 0 && in.MaxLeverage < in.Leverage) || (in.MarginMode != "cross" && in.MarginMode != "isolated") {
 			return exchange.OrderRequest{}, errors.New("invalid leverage or margin mode")
 		}
 		if !in.AllowHedgeMode {

@@ -142,16 +142,21 @@ func run(ctx context.Context, logger *slog.Logger, backup string) error {
 			}
 			return venue, nil
 		}
+		var worker *testnet.Worker
 		if entry.environment == "live" {
 			liveAccounts[account] = api.LiveAccount{Exchange: entry.venue, PortfolioMargin: entry.portfolioMargin}
-			exchangeWorkers = append(exchangeWorkers, testnet.NewLive(db, account, entry.venue, entry.perpetual, entry.portfolioMargin, connect))
+			worker = testnet.NewLive(db, account, entry.venue, entry.perpetual, entry.portfolioMargin, connect)
 		} else if entry.environment == "demo" {
-			exchangeWorkers = append(exchangeWorkers, testnet.NewBinanceDemo(db, account, entry.perpetual, connect))
+			worker = testnet.NewBinanceDemo(db, account, entry.perpetual, connect)
 		} else if entry.perpetual {
-			exchangeWorkers = append(exchangeWorkers, testnet.NewBybitPerpetual(db, account, connect))
+			worker = testnet.NewBybitPerpetual(db, account, connect)
 		} else {
-			exchangeWorkers = append(exchangeWorkers, testnet.New(db, account, entry.venue, connect))
+			worker = testnet.New(db, account, entry.venue, connect)
 		}
+		if entry.perpetual && cfg.RemoteLeverageLimit {
+			worker.EnableLeverageLimit()
+		}
+		exchangeWorkers = append(exchangeWorkers, worker)
 	}
 	api.Register(mux, db, cfg.AdminToken, vault, liveAccounts)
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {

@@ -29,6 +29,7 @@ type Worker struct {
 	network         string
 	environment     string
 	portfolioMargin bool
+	maxLeverage     int64
 	connect         func([]byte) (Venue, error)
 	encrypted       []byte
 	venue           Venue
@@ -62,6 +63,11 @@ func NewLive(db *sql.DB, accountID, venue string, perpetual, portfolioMargin boo
 		w.market = "usdt_perpetual"
 	}
 	return w
+}
+
+// EnableLeverageLimit applies the optional 5x gateway cap before a worker starts.
+func (w *Worker) EnableLeverageLimit() {
+	w.maxLeverage = 5
 }
 
 func (w *Worker) client(ctx context.Context) (Venue, error) {
@@ -161,7 +167,7 @@ func (w *Worker) Tick(ctx context.Context) error {
 		input.Quantity = ""
 		route.QuantityMode, route.QuantityValue = string(executor.SignalQuantity), ""
 	}
-	req, err := prepare(venue, input, route, followup != "", w.portfolioMargin)
+	req, err := w.prepare(venue, input, route, followup != "")
 	if err != nil {
 		return storage.Finish(ctx, w.db, lease, time.Now(), "testnet_preparation_failed")
 	}
@@ -179,7 +185,7 @@ type alert struct {
 	Quantity string `json:"quantity"`
 }
 
-func prepare(venue Venue, input alert, route webhook.Binding, requireFlat, portfolioMargin bool) (exchange.OrderRequest, error) {
+func (w *Worker) prepare(venue Venue, input alert, route webhook.Binding, requireFlat bool) (exchange.OrderRequest, error) {
 	symbol, ok := route.Symbols[input.Symbol]
 	if !ok {
 		return exchange.OrderRequest{}, errors.New("no explicit spot symbol mapping")
@@ -224,6 +230,6 @@ func prepare(venue Venue, input alert, route webhook.Binding, requireFlat, portf
 	}
 	return executor.Prepare(venue, executor.Preparation{Symbol: symbol, Action: input.Action, Type: input.Type,
 		Price: price, Mode: mode, Value: value, MaxNotional: limit, MaxPosition: maxPosition,
-		Perpetual: perpetual, Leverage: route.Leverage, MaxLeverage: 5, MarginMode: marginMode,
-		VerifyPerpetualSettings: perpetual, RequireFlat: requireFlat, AllowHedgeMode: portfolioMargin})
+		Perpetual: perpetual, Leverage: route.Leverage, MaxLeverage: w.maxLeverage, MarginMode: marginMode,
+		VerifyPerpetualSettings: perpetual, RequireFlat: requireFlat, AllowHedgeMode: w.portfolioMargin})
 }

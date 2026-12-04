@@ -119,7 +119,7 @@ func assertState(t *testing.T, db *sql.DB, want string) {
 }
 
 func TestPreparationRequiresExplicitSymbolMapping(t *testing.T) {
-	_, err := prepare(&venueStub{}, alert{Symbol: "BTC/USDT"}, webhook.Binding{}, false, false)
+	_, err := (&Worker{}).prepare(&venueStub{}, alert{Symbol: "BTC/USDT"}, webhook.Binding{}, false)
 	if err == nil {
 		t.Fatal("unmapped symbol was accepted")
 	}
@@ -243,5 +243,35 @@ func TestLiveTasksAreIsolatedFromTestnetAndSimulation(t *testing.T) {
 	lease, err := storage.ClaimLive(ctx, db, now, time.Minute, "production", "bybit", "spot", false)
 	if err != nil || lease.ID != 1 {
 		t.Fatalf("matching live worker: lease=%+v err=%v", lease, err)
+	}
+}
+
+type leveragedVenue struct {
+	reversalVenue
+}
+
+func (v *leveragedVenue) GetPosition(string) (exchange.Position, error) {
+	return exchange.Position{MarginMode: "cross", HedgeMode: true, Leverage: decimal.NewFromInt(20)}, nil
+}
+
+func TestRemoteLeverageCapIsOptional(t *testing.T) {
+	const symbol = "BTC/USDT:USDT"
+	w := NewLive(nil, "example", "binance", true, true, nil)
+	venue := &leveragedVenue{}
+	input := alert{Symbol: symbol, Action: "open_long", Type: "market", Quantity: "1"}
+	route := webhook.Binding{Market: "usdt_perpetual", Symbols: map[string]string{symbol: symbol},
+		Leverage: 20, MaxOrderNotional: "500", MaxPosition: "5"}
+	req, err := w.prepare(venue, input, route, false)
+	if err != nil || req.PositionSide != "LONG" {
+		t.Fatalf("matching 20x with cap disabled: %+v, %v", req, err)
+	}
+	route.Leverage = 19
+	if _, err := w.prepare(venue, input, route, false); err == nil {
+		t.Fatal("disabled cap bypassed the exchange leverage match")
+	}
+	route.Leverage = 20
+	w.EnableLeverageLimit()
+	if _, err := w.prepare(venue, input, route, false); err == nil {
+		t.Fatal("enabled cap accepted 20x")
 	}
 }

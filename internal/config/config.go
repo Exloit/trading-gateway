@@ -15,6 +15,7 @@ import (
 
 type Config struct {
 	SimulatedAccounts   map[string]simulation.Account `yaml:"simulated_accounts"`
+	RemoteLeverageLimit bool                          `yaml:"-"`
 	AdminToken          string                        `yaml:"-"`
 	Listen              string                        `yaml:"listen"`
 	Database            string                        `yaml:"database"`
@@ -57,6 +58,14 @@ func Load() (Config, map[string]webhook.Strategy, error) {
 	}
 	if cfg.Listen == "" || cfg.Database == "" || cfg.SignalWindowSeconds < 1 || cfg.SignalWindowSeconds > 3600 {
 		return cfg, nil, errors.New("listen and database must be set and signal_window_seconds must be between 1 and 3600")
+	}
+
+	switch os.Getenv("TG_ENABLE_LEVERAGE_LIMIT") {
+	case "", "false":
+	case "true":
+		cfg.RemoteLeverageLimit = true
+	default:
+		return cfg, nil, errors.New("TG_ENABLE_LEVERAGE_LIMIT must be true or false")
 	}
 
 	cfg.AdminToken = os.Getenv("TG_ADMIN_TOKEN")
