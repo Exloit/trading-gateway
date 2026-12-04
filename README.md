@@ -113,3 +113,20 @@ Binance Demo 与 Bybit Testnet 的 USDT 永续接受 `reverse_short`（由多转
 告警消息框里可使用 TradingView 的 `{{timenow}}` 时间占位符。Pine 自行调用 `alert()` 时，在代码里生成 UTC 时间和每次决策唯一的 `signal_id`，再发送整段 JSON。使用策略成交告警时，可以通过 `alert_message` 传出完整 JSON，并将告警消息设为 `{{strategy.order.alert_message}}`。同一事件选择一种告警触发方式。交易所 API 密钥只配置在网关。参见 [TradingView 告警文档](https://www.tradingview.com/pine-script-docs/concepts/alerts/)。
 
 反转先按远端仓位提交全量 ReduceOnly 平仓，随后通过交易所查询确认全部成交。第二个任务重新检查仓位为零、余额和风控，并为反向开仓分配另一个 Client Order ID。按信号数量路由时，`quantity` 表示新仓的基础币数量。平仓取消、未确认成交、有剩余仓位、信号过期或风控失败，都会阻止开仓。暂停期间可以核对已提交的平仓订单，开仓任务须等到恢复且信号仍有效。空仓时直接使用 `open_long` 或 `open_short`。
+
+## Binance 与 Bybit 实盘入口
+
+实盘 Worker 只有在 `TG_ENABLE_LIVE_TRADING=true` 且配置对应账户 ID 时才启动：
+
+| 市场 | 账户环境变量 |
+| --- | --- |
+| Binance 现货 | `TG_BINANCE_SPOT_LIVE_ACCOUNT` |
+| Binance USDT 永续 | `TG_BINANCE_PERPETUAL_LIVE_ACCOUNT` |
+| Bybit 现货 | `TG_BYBIT_SPOT_LIVE_ACCOUNT` |
+| Bybit USDT 永续 | `TG_BYBIT_PERPETUAL_LIVE_ACCOUNT` |
+
+通过本地管理接口创建独立的账户 ID，设置匹配的 `exchange` 和 `environment: live`，省略 `network`，并显式设置 `enabled: true`。API 要求账户 ID 已被相应的实盘 Worker 选定。账户的交易所、环境和网络在创建后不可更改。配置独立管理 Token、数据库主密钥及策略 Webhook Secret；在部署机器上通过管理接口录入交易所密钥。永续路由采用单向持仓，并核对账户已有的保证金模式和杠杆。
+
+实盘用 `GET /api/v1/live-orders` 查询订单状态，用 `POST /api/v1/live-orders/{id}/cancel` 记录撤单请求。暂停使用现有 `POST /api/v1/system/pause`，暂停期间仍核对原订单。实盘端点使用 Binance 全球站和 Bybit 全球站的 API。参考 [Binance 现货接口说明](https://developers.binance.com/docs/binance-spot-api-docs/rest-api/general-api-information) 与 [Bybit V5 接口说明](https://bybit-exchange.github.io/docs/v5/guide)。
+
+现有验收覆盖本地开关、账户隔离、订单接口与公开端点配置。实盘账户鉴权与真实资金订单尚待验证。

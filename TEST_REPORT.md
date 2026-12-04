@@ -147,3 +147,9 @@ OKX 模拟盘需补齐凭证。三家交易所的 USDT 永续真实执行链路�
 使用 [GitHub Actions 47284568821](https://github.com/Exloit/trading-gateway/actions/runs/47284568821) 构建的产物，本地 SHA-256、七个业务测试程序及适配器测试均通过。模拟用例覆盖平仓提交超时后重启恢复、部分成交后撤单、交易所报告全量成交但仓位仍有剩余，以及确认空仓后只提交一次开仓。
 
 用本地网关向 Binance Demo 和 Bybit Testnet 的 BTCUSDT 单向全仓路由分别发送 `reverse_short` 和 `reverse_long` 的 JSON Webhook 请求。两家均完成多转空及空转多，签名查询确认每次有两笔不同订单，第一笔为 ReduceOnly。重复发送同一告警没有再下单。两家最终空仓、零挂单，杠杆恢复至测试前设置。联调从本机发出与 TradingView 格式一致的请求，TradingView 告警发送能力按官方文档核对。
+
+## Binance 与 Bybit 实盘入口回归
+
+[GitHub Actions 47286051215](https://github.com/Exloit/trading-gateway/actions/runs/47286051215) 的两个构建包通过内外层 SHA-256。Linux 本地运行七个业务测试程序、CCXT 适配器测试和六个公开市场探针，结果通过。验证四种实盘适配器选中生产端点，实盘任务只由匹配的交易所、市场和账户 Worker 领取。
+
+本地进程使用临时 SQLite 和假凭证。验证默认关闭、无总开关时给出启动错误、总开关与账户选定缺一不可、账户环境不可原地改动，以及实盘和测试订单管理隔离。测试未发送生产签名请求或真实订单。

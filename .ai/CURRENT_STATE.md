@@ -9,3 +9,5 @@ Bybit USDT 永续 Testnet Worker 已接入。BTCUSDT 单向持仓、全仓场景
 Binance Demo 现货与 USDT 永续可以共用同一把 Demo HMAC 密钥，网关分别用独立账户 ID。现货 BTCUSDT 的市价及限价买卖与撤单通过。永续 BTCUSDT 在单向全仓模式通过市价多空开平、ReduceOnly、限价挂撤、重启和暂停。Binance 的远端测试入口统一使用 Demo。旧账户与订单记录仍保留在数据库中供查阅。
 
 Binance Demo 和 Bybit Testnet 的 USDT 永续现已支持市价单信号反转。BTCUSDT 单向全仓已验收多转空和空转多，平仓与开仓的两笔订单独立保存。
+
+Binance 和 Bybit 现货与 USDT 永续已有显式实盘入口。实盘账户只由同环境、同交易所和同市场的指定 Worker 领取。默认关闭。生产私有接口和真实资金订单尚待验收。
