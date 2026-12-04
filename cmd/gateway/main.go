@@ -105,15 +105,15 @@ func run(ctx context.Context, logger *slog.Logger, backup string) error {
 				return nil, errors.New("could not decrypt demo credentials")
 			}
 			defer clear(cleartext)
-			var entry struct {
+			var credentials struct {
 				Key        string `json:"api_key"`
 				Secret     string `json:"api_secret"`
 				Passphrase string `json:"passphrase"`
 			}
-			if err := json.Unmarshal(cleartext, &entry); err != nil {
+			if err := json.Unmarshal(cleartext, &credentials); err != nil {
 				return nil, errors.New("invalid stored demo credentials")
 			}
-			venue, err := ccxtadapter.New(entry.venue, false, "testnet", ccxtadapter.Credentials{Key: entry.Key, Secret: entry.Secret, Passphrase: entry.Passphrase})
+			venue, err := ccxtadapter.New(entry.venue, false, "testnet", ccxtadapter.Credentials{Key: credentials.Key, Secret: credentials.Secret, Passphrase: credentials.Passphrase})
 			if err != nil {
 				return nil, err
 			}

@@ -41,6 +41,13 @@ func (v *venueStub) GetOrder(symbol, id, client string) (exchange.Order, error) 
 }
 
 func TestWorkerReopensDatabaseAndOnlyReconcilesOriginalIntent(t *testing.T) {
+	for _, venue := range []string{"okx", "binance", "bybit"} {
+		t.Run(venue, func(t *testing.T) { verifyRestart(t, venue) })
+	}
+}
+
+func verifyRestart(t *testing.T, venueName string) {
+	t.Helper()
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "remote.db")
 	db, err := storage.Open(ctx, path)
@@ -53,7 +60,7 @@ func TestWorkerReopensDatabaseAndOnlyReconcilesOriginalIntent(t *testing.T) {
 	}
 	now := time.Now()
 	if _, err := db.Exec(`INSERT INTO exchange_accounts(id,name,exchange,environment,enabled,encrypted_credentials)
- VALUES('demo','demo','okx','testnet',1,x'01')`); err != nil {
+ VALUES('demo','demo',?,'testnet',1,x'01')`, venueName); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.Exec(`INSERT INTO webhook_alerts(id,strategy_id,signal_id,payload,received_at_ms,expires_at_ms)
@@ -68,7 +75,7 @@ func TestWorkerReopensDatabaseAndOnlyReconcilesOriginalIntent(t *testing.T) {
 	defer cancel()
 	venue := &venueStub{cancel: cancel}
 	factory := func([]byte) (Venue, error) { return venue, nil }
-	worker := New(db, "demo", "okx", factory)
+	worker := New(db, "demo", venueName, factory)
 	if err := worker.Tick(old); !errors.Is(err, context.Canceled) {
 		t.Fatalf("interrupted worker = %v", err)
 	}
@@ -80,7 +87,7 @@ func TestWorkerReopensDatabaseAndOnlyReconcilesOriginalIntent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	worker = New(db, "demo", "okx", factory)
+	worker = New(db, "demo", venueName, factory)
 	if err := worker.Tick(ctx); err != nil {
 		t.Fatal(err)
 	}
