@@ -307,3 +307,25 @@ func TestMarginBudgetOnlyIsScopedToBybitLive(t *testing.T) {
 		t.Fatalf("full close: request=%+v err=%v", req, err)
 	}
 }
+
+func TestAutomaticLiveBybitSymbols(t *testing.T) {
+	w := NewLive(nil, "example", "bybit", true, false, nil)
+	route := webhook.Binding{Market: "usdt_perpetual", AutoBybitSymbol: true, MarginBudgetOnly: true, Leverage: 1}
+	venue := &bybitBudgetVenue{}
+	for _, symbol := range []string{"SOLUSDT", "SOLUSDT.P", "BYBIT:SOLUSDT.P", "BINANCE:SOLUSDT.P", "SOL/USDT:USDT"} {
+		input := alert{Symbol: symbol, Action: "open_long", Type: "market", QuantityPercent: "100"}
+		req, err := w.prepare(venue, input, route, false)
+		if err != nil || req.Symbol != "SOL/USDT:USDT" {
+			t.Fatalf("symbol %q: request=%+v err=%v", symbol, req, err)
+		}
+	}
+	for _, symbol := range []string{"SSE:600629", "SOL/USDT", "SOLUSDC.P", "BYBIT:SOLUSD.P"} {
+		if _, err := w.prepare(venue, alert{Symbol: symbol, Action: "open_long", Type: "market", QuantityPercent: "100"}, route, false); err == nil {
+			t.Fatalf("accepted unsupported market %q", symbol)
+		}
+	}
+	wrongVenue := NewLive(nil, "example", "binance", true, false, nil)
+	if _, err := wrongVenue.prepare(venue, alert{Symbol: "SOLUSDT", Action: "open_long", Type: "market", QuantityPercent: "100"}, route, false); err == nil {
+		t.Fatal("accepted automatic Bybit symbol outside Bybit live")
+	}
+}

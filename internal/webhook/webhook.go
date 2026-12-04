@@ -16,12 +16,14 @@ import (
 	"unicode"
 
 	"github.com/shopspring/decimal"
+	"trading-gateway/internal/exchange"
 )
 
 type Binding struct {
 	ID               string            `yaml:"id"`
 	Account          string            `yaml:"account"`
 	Market           string            `yaml:"market"`
+	AutoBybitSymbol  bool              `yaml:"auto_bybit_symbol,omitempty" json:"auto_bybit_symbol,omitempty"`
 	Symbols          map[string]string `yaml:"symbols,omitempty" json:"symbols,omitempty"`
 	QuantityMode     string            `yaml:"quantity_mode,omitempty" json:"quantity_mode,omitempty"`
 	QuantityValue    string            `yaml:"quantity_value,omitempty" json:"quantity_value,omitempty"`
@@ -137,7 +139,7 @@ func (h *receiver) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		respond(w, http.StatusTooManyRequests, "rate_limited")
 		return
 	}
-	if !body.signal.valid() || now.Sub(body.Timestamp) > h.window || body.Timestamp.Sub(now) > 30*time.Second {
+	if !body.signal.valid(bindings) || now.Sub(body.Timestamp) > h.window || body.Timestamp.Sub(now) > 30*time.Second {
 		respond(w, http.StatusUnprocessableEntity, "invalid_signal")
 		return
 	}
@@ -184,8 +186,8 @@ func (h *receiver) allow(id string, now time.Time) bool {
 	return true
 }
 
-func (s signal) valid() bool {
-	if !identifier.MatchString(s.ID) || !symbolPattern.MatchString(s.Symbol) || s.Timestamp.IsZero() {
+func (s signal) valid(bindings []Binding) bool {
+	if !identifier.MatchString(s.ID) || !validSymbol(s.Symbol, bindings) || s.Timestamp.IsZero() {
 		return false
 	}
 	switch s.Reason {
@@ -215,6 +217,21 @@ func (s signal) valid() bool {
 	}
 	return s.OrderID == "" && (s.Quantity == "" || positive(s.Quantity)) &&
 		((s.OrderType == "market" && s.Price == "") || (s.OrderType == "limit" && positive(s.Price)))
+}
+
+func validSymbol(symbol string, bindings []Binding) bool {
+	if symbolPattern.MatchString(symbol) {
+		return true
+	}
+	if _, ok := exchange.NormalizeBybitPerpetualSymbol(symbol); !ok {
+		return false
+	}
+	for _, binding := range bindings {
+		if binding.AutoBybitSymbol && binding.Market == "usdt_perpetual" {
+			return true
+		}
+	}
+	return false
 }
 
 func positive(value string) bool {

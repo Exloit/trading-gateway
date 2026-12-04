@@ -188,8 +188,14 @@ type alert struct {
 
 func (w *Worker) prepare(venue Venue, input alert, route webhook.Binding, requireFlat bool) (exchange.OrderRequest, error) {
 	symbol, ok := route.Symbols[input.Symbol]
+	if route.AutoBybitSymbol {
+		if w.environment != "live" || w.exchange != "bybit" || route.Market != "usdt_perpetual" {
+			return exchange.OrderRequest{}, errors.New("automatic symbol selection requires Bybit live USDT perpetual")
+		}
+		symbol, ok = exchange.NormalizeBybitPerpetualSymbol(input.Symbol)
+	}
 	if !ok {
-		return exchange.OrderRequest{}, errors.New("no explicit spot symbol mapping")
+		return exchange.OrderRequest{}, errors.New("unrecognized route symbol")
 	}
 	marginBudgetOnly := route.MarginBudgetOnly
 	if marginBudgetOnly && (w.environment != "live" || w.exchange != "bybit" || route.Market != "usdt_perpetual") {

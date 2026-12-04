@@ -23,6 +23,9 @@ func ValidateStrategy(id string, secret string, bindings []Binding, keepSecret b
 			return fmt.Errorf("invalid or duplicate binding %q", b.ID)
 		}
 		seen[b.ID] = true
+		if b.AutoBybitSymbol && (b.Market != "usdt_perpetual" || len(b.Symbols) != 0) {
+			return errors.New("automatic Bybit symbols require a perpetual route without explicit mappings")
+		}
 		if b.MarginBudgetOnly && b.Market != "usdt_perpetual" {
 			return errors.New("margin budget only requires a USDT perpetual route")
 		}
