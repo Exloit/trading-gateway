@@ -4,14 +4,13 @@ TradingGateway 接收 TradingView 告警，用 SQLite 持久化写入告警与�
 
 ## 运行本地模拟
 
-从源码构建需要 Go 1.26 或更高版本。也可使用 `dist/` 中本次生成的二进制。
+以下示例使用已经构建好的 Linux AMD64 网关二进制 `dist/trading-gateway-linux-amd64`。
 
 ```sh
-make build
 cp -n config.example.yaml config.yaml
 export TG_BTC_WEBHOOK_SECRET="$(openssl rand -hex 32)"
 export TG_ADMIN_TOKEN="$(openssl rand -hex 32)"
-./trading-gateway
+./dist/trading-gateway-linux-amd64
 ```
 
 默认监听 `127.0.0.1:8080`，首次启动初始化 `data/trading.db`。可用 `TG_CONFIG`、`TG_LISTEN` 和 `TG_DATABASE` 分别覆盖配置路径、监听地址和数据库路径。示例的模拟账户首次初始化时获得 1000 USDT。后续重启保留持久化余额，配置中的初始余额只在第一次创建账户时使用。更新模拟报价后重启可驱动存量限价单成交。
@@ -58,7 +57,7 @@ location ~ ^/api/v1/webhook/[A-Za-z0-9_.-]+$ {
 location / { return 404; }
 ```
 
-Docker 构建使用 `docker build -t trading-gateway .`。容器内公开 Webhook 时设置 `TG_LISTEN=0.0.0.0:8080`，建议从宿主机回环地址映射端口，并持久化 `/data`，绑定目录确保 UID 65532 可写。通过只读挂载提供配置，通过环境注入 Secret。
+在 GitHub Actions 上构建 Docker 镜像时使用 `docker build -t trading-gateway .`。容器内公开 Webhook 时设置 `TG_LISTEN=0.0.0.0:8080`，建议从宿主机回环地址映射端口，并持久化 `/data`，绑定目录确保 UID 65532 可写。通过只读挂载提供配置，通过环境注入 Secret。
 
 ## 备份与恢复
 
@@ -66,4 +65,13 @@ Docker 构建使用 `docker build -t trading-gateway .`。容器内公开 Webhoo
 
 ## 验证范围
 
-`make test-local` 和 `make check-local` 运行基础网关、业务和模拟方案的检查。全项目检查使用 `make test` 与 `make check`。独立 CCXT 公开市场探针使用 `make probe`，适配器用 `go test ./internal/exchange/ccxtadapter`。三家交易所的配置及加密存储与本地模拟已经分开。交易所适配、测试网私有接口和实盘订单均未完成端到端验证。详见 [测试报告](TEST_REPORT.md) 与 [.ai 路线图](.ai/ROADMAP.md)。
+构建在 GitHub Actions 上完成。下载运行页的 `ccxt-linux-amd64` 产物并解开外层 ZIP，在本地运行以下命令校验压缩包、执行适配器测试并探查公开市场。
+
+```sh
+sha256sum --check ccxt-linux-amd64.tar.gz.sha256
+tar -xzf ccxt-linux-amd64.tar.gz
+./ccxt-linux-amd64/ccxtadapter.test -test.v
+./ccxt-linux-amd64/market-probe
+```
+
+三家交易所的配置及加密存储与本地模拟已经分开。交易所适配、测试网私有接口和实盘订单均未完成端到端验证。详见 [测试报告](TEST_REPORT.md) 与 [.ai 路线图](.ai/ROADMAP.md)。

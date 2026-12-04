@@ -59,5 +59,5 @@ OKX 带 instId 的 Python HTTP 请求返回 403，改用 curl 读取公开市场
 ## GitHub Actions 验证
 
 - [首次云端构建](https://github.com/Exloit/trading-gateway/actions/runs/47252278750) 成功完成 Linux AMD64 的 CCXT 探针和适配器测试程序构建。适配器测试通过，构建压缩包已下载。
-- [打包产物复验](https://github.com/Exloit/trading-gateway/actions/runs/47254935092) 通过压缩包 SHA-256 校验及现货市价买单、永续 ReduceOnly 参数测试。OKX 的现货和 USDT 永续公开市场已通过 SDK 探针验证。Binance 现货和永续返回 HTTP 451，Bybit 返回地区访问限制。总体探针失败，四个市场仍待在可访问的 GitHub Actions runner 上验证。
-- 按用户要求，后续编译、测试、静态检查和运行验证均在 GitHub Actions 上执行。
+- [打包产物复验](https://github.com/Exloit/trading-gateway/actions/runs/47254935092) 通过压缩包 SHA-256 校验及现货市价买单、永续 ReduceOnly 参数测试。OKX 的现货和 USDT 永续公开市场已通过 SDK 探针验证。Binance 现货和永续返回 HTTP 451，Bybit 返回地区访问限制。总体探针失败，该次运行仍有四个市场未验证。
+- 用户随后明确了后续流程。GitHub Actions 负责构建，下载产物后在本地检查校验和、运行测试及联网探针。
