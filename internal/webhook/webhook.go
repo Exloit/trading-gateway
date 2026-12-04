@@ -10,8 +10,10 @@ import (
 	"io"
 	"net/http"
 	"regexp"
+	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/shopspring/decimal"
 )
@@ -43,6 +45,8 @@ type signal struct {
 	Price        string    `json:"price,omitempty"`
 	OrderID      string    `json:"order_id,omitempty"`
 	Reason       string    `json:"reason,omitempty"`
+	SourceTicker string    `json:"source_ticker,omitempty"`
+	SourceName   string    `json:"source_name,omitempty"`
 	TriggerPrice string    `json:"trigger_price,omitempty"`
 	Timestamp    time.Time `json:"timestamp"`
 }
@@ -66,6 +70,7 @@ const maxBody = 8 << 10
 
 var identifier = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,128}$`)
 var symbolPattern = regexp.MustCompile(`^[A-Z0-9]{1,32}/[A-Z0-9]{1,32}(:[A-Z0-9]{1,32})?$`)
+var sourceTickerPattern = regexp.MustCompile(`^[A-Za-z0-9_.!:/-]{1,80}$`)
 var decimalPattern = regexp.MustCompile(`^[0-9]{1,30}(\.[0-9]{1,18})?$`)
 
 func New(db *sql.DB, strategies map[string]Strategy, window time.Duration, now func() time.Time) http.Handler {
@@ -184,6 +189,10 @@ func (s signal) valid() bool {
 	switch s.Reason {
 	case "", "entry_breakout", "entry_breakdown", "protective_stop", "ma_exit":
 	default:
+		return false
+	}
+	if (s.SourceTicker != "" && !sourceTickerPattern.MatchString(s.SourceTicker)) ||
+		(s.SourceName != "" && (s.SourceTicker == "" || len(s.SourceName) > 240 || strings.ContainsFunc(s.SourceName, unicode.IsControl))) {
 		return false
 	}
 	if s.TriggerPrice != "" && !positive(s.TriggerPrice) {

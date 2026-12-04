@@ -33,7 +33,7 @@ func TestFeishuOutboxDeduplicatesAndRetries(t *testing.T) {
 	now := time.Now().UTC()
 	handler := NewPersistent(db, time.Minute, func() time.Time { return now }, true)
 	body, err := json.Marshal(map[string]string{"secret": secret, "signal_id": "feishu-1", "symbol": "BTC/USDT", "action": "buy",
-		"order_type": "market", "timestamp": now.Format(time.RFC3339Nano), "reason": "entry_breakout", "trigger_price": "53000"})
+		"order_type": "market", "timestamp": now.Format(time.RFC3339Nano), "reason": "entry_breakout", "trigger_price": "53000", "source_ticker": "SSE:600000", "source_name": "TradingView 描述"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -57,7 +57,10 @@ func TestFeishuOutboxDeduplicatesAndRetries(t *testing.T) {
 		}
 		err := json.NewDecoder(r.Body).Decode(&message)
 		if err != nil || message.Type != "text" || !strings.Contains(message.Content["text"], "entry_breakout") ||
-			!strings.Contains(message.Content["text"], "53000") || strings.Contains(message.Content["text"], secret) {
+			!strings.Contains(message.Content["text"], "53000") || strings.Contains(message.Content["text"], secret) ||
+			!strings.Contains(message.Content["text"], "股票名称：测试中文名") ||
+			!strings.Contains(message.Content["text"], "来源代码：SSE:600000") ||
+			strings.Contains(message.Content["text"], "TradingView 描述") {
 			t.Error("unexpected notification payload")
 		}
 		if attempts.Add(1) == 1 {
@@ -67,7 +70,7 @@ func TestFeishuOutboxDeduplicatesAndRetries(t *testing.T) {
 		_, _ = w.Write([]byte(`{"code":0}`))
 	}))
 	defer server.Close()
-	sender := FeishuSender{db: db, url: server.URL, client: server.Client()}
+	sender := FeishuSender{db: db, url: server.URL, client: server.Client(), symbolNames: map[string]string{"SSE:600000": "测试中文名"}}
 	if err := sender.Tick(ctx, now); err == nil {
 		t.Fatal("expected Feishu business error")
 	}

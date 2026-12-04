@@ -11,18 +11,21 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"strings"
 	"time"
+	"unicode"
 )
 
 var feishuHook = regexp.MustCompile(`^/open-apis/bot/v2/hook/[0-9A-Fa-f-]{36}$`)
 
 type FeishuSender struct {
-	db     *sql.DB
-	url    string
-	client *http.Client
+	db          *sql.DB
+	url         string
+	client      *http.Client
+	symbolNames map[string]string
 }
 
-func NewFeishuSender(db *sql.DB, endpoint string) (*FeishuSender, error) {
+func NewFeishuSender(db *sql.DB, endpoint, names string) (*FeishuSender, error) {
 	if endpoint == "" {
 		return nil, nil
 	}
@@ -31,7 +34,18 @@ func NewFeishuSender(db *sql.DB, endpoint string) (*FeishuSender, error) {
 		u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || !feishuHook.MatchString(u.EscapedPath()) {
 		return nil, errors.New("invalid TG_FEISHU_WEBHOOK_URL")
 	}
-	return &FeishuSender{db: db, url: u.String(), client: &http.Client{
+	var symbolNames map[string]string
+	if names != "" {
+		if err := json.Unmarshal([]byte(names), &symbolNames); err != nil || symbolNames == nil {
+			return nil, errors.New("invalid TG_FEISHU_SYMBOL_NAMES")
+		}
+		for ticker, name := range symbolNames {
+			if !sourceTickerPattern.MatchString(ticker) || name == "" || len(name) > 240 || strings.ContainsFunc(name, unicode.IsControl) {
+				return nil, errors.New("invalid TG_FEISHU_SYMBOL_NAMES entry")
+			}
+		}
+	}
+	return &FeishuSender{db: db, url: u.String(), symbolNames: symbolNames, client: &http.Client{
 		Timeout:       5 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}}, nil
@@ -60,6 +74,16 @@ func (f *FeishuSender) Tick(ctx context.Context, now time.Time) error {
 	}
 	msg := fmt.Sprintf("TradingGateway 已接收信号\n策略：%s\n标的：%s\n操作：%s\n信号：%s\n时间：%s",
 		strategy, sig.Symbol, sig.Action, sig.ID, sig.Timestamp.UTC().Format(time.RFC3339))
+	if sig.SourceTicker != "" {
+		name := f.symbolNames[sig.SourceTicker]
+		if name == "" {
+			name = sig.SourceName
+		}
+		if name != "" {
+			msg += "\n股票名称：" + name
+		}
+		msg += "\n来源代码：" + sig.SourceTicker
+	}
 	if sig.Reason != "" {
 		msg += "\n来源：" + sig.Reason
 	}

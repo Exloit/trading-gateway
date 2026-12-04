@@ -64,7 +64,7 @@ func run(ctx context.Context, logger *slog.Logger, backup string) error {
 		return err
 	}
 
-	feishu, err := webhook.NewFeishuSender(db, os.Getenv("TG_FEISHU_WEBHOOK_URL"))
+	feishu, err := webhook.NewFeishuSender(db, os.Getenv("TG_FEISHU_WEBHOOK_URL"), os.Getenv("TG_FEISHU_SYMBOL_NAMES"))
 	if err != nil {
 		return err
 	}
