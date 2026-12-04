@@ -25,6 +25,7 @@ type Worker struct {
 	db        *sql.DB
 	accountID string
 	exchange  string
+	market    string
 	connect   func([]byte) (Venue, error)
 	encrypted []byte
 	venue     Venue
@@ -32,7 +33,13 @@ type Worker struct {
 
 // New creates a worker for one explicitly configured testnet spot account. Tick is called serially.
 func New(db *sql.DB, accountID, exchange string, connect func([]byte) (Venue, error)) *Worker {
-	return &Worker{db: db, accountID: accountID, exchange: exchange, connect: connect}
+	return &Worker{db: db, accountID: accountID, exchange: exchange, market: "spot", connect: connect}
+}
+
+func NewBybitPerpetual(db *sql.DB, accountID string, connect func([]byte) (Venue, error)) *Worker {
+	w := New(db, accountID, "bybit", connect)
+	w.market = "usdt_perpetual"
+	return w
 }
 
 func (w *Worker) client(ctx context.Context) (Venue, error) {
@@ -56,7 +63,7 @@ func (w *Worker) client(ctx context.Context) (Venue, error) {
 func (w *Worker) Tick(ctx context.Context) error {
 	var active int64
 	err := w.db.QueryRowContext(ctx, `SELECT id FROM execution_tasks
-   WHERE account_id=? AND market='spot' AND status='reconciling' ORDER BY id LIMIT 1`, w.accountID).Scan(&active)
+   WHERE account_id=? AND market=? AND status='reconciling' ORDER BY id LIMIT 1`, w.accountID, w.market).Scan(&active)
 	if err == nil {
 		venue, err := w.client(ctx)
 		if err != nil {
@@ -75,7 +82,12 @@ func (w *Worker) Tick(ctx context.Context) error {
 		return err
 	}
 
-	lease, err := storage.ClaimTestnetSpot(ctx, w.db, time.Now(), time.Minute, w.accountID, w.exchange)
+	var lease storage.Lease
+	if w.market == "usdt_perpetual" {
+		lease, err = storage.ClaimBybitTestnetPerpetual(ctx, w.db, time.Now(), time.Minute, w.accountID)
+	} else {
+		lease, err = storage.ClaimTestnetSpot(ctx, w.db, time.Now(), time.Minute, w.accountID, w.exchange)
+	}
 	if errors.Is(err, storage.ErrQueueEmpty) {
 		return nil
 	}
@@ -93,6 +105,10 @@ func (w *Worker) Tick(ctx context.Context) error {
 	if json.Unmarshal([]byte(payload), &input) != nil || json.Unmarshal([]byte(binding), &route) != nil {
 		return storage.Finish(ctx, w.db, lease, time.Now(), "invalid_testnet_task")
 	}
+	if route.Market != "" && route.Market != lease.Market {
+		return storage.Finish(ctx, w.db, lease, time.Now(), "testnet_market_mismatch")
+	}
+	route.Market = lease.Market
 	venue, err := w.client(ctx)
 	if err != nil {
 		return err
@@ -126,7 +142,10 @@ func prepare(venue Venue, input alert, route webhook.Binding) (exchange.OrderReq
 	if mode == "" || mode == executor.SignalQuantity {
 		mode, quantity = executor.SignalQuantity, input.Quantity
 	}
-	value, err := decimal.NewFromString(quantity)
+	value := decimal.Zero
+	if quantity != "" || (input.Action != "close_long" && input.Action != "close_short") {
+		value, err = decimal.NewFromString(quantity)
+	}
 	if err != nil {
 		return exchange.OrderRequest{}, err
 	}
@@ -144,6 +163,16 @@ func prepare(venue Venue, input alert, route webhook.Binding) (exchange.OrderReq
 			return exchange.OrderRequest{}, err
 		}
 	}
+	perpetual := route.Market == "usdt_perpetual"
+	marginMode := route.MarginMode
+	if perpetual && marginMode == "" {
+		marginMode = "cross"
+	}
+	if perpetual && !maxPosition.IsPositive() {
+		return exchange.OrderRequest{}, errors.New("positive perpetual position limit required")
+	}
 	return executor.Prepare(venue, executor.Preparation{Symbol: symbol, Action: input.Action, Type: input.Type,
-		Price: price, Mode: mode, Value: value, MaxNotional: limit, MaxPosition: maxPosition})
+		Price: price, Mode: mode, Value: value, MaxNotional: limit, MaxPosition: maxPosition,
+		Perpetual: perpetual, Leverage: route.Leverage, MaxLeverage: 5, MarginMode: marginMode,
+		VerifyPerpetualSettings: perpetual})
 }

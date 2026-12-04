@@ -16,18 +16,19 @@ type MarketVenue interface {
 }
 
 type Preparation struct {
-	Symbol      string
-	Action      string
-	Type        string
-	Price       decimal.Decimal
-	Mode        Mode
-	Value       decimal.Decimal
-	Perpetual   bool
-	Leverage    int64
-	MaxLeverage int64
-	MarginMode  string
-	MaxNotional decimal.Decimal
-	MaxPosition decimal.Decimal
+	Symbol                  string
+	Action                  string
+	Type                    string
+	Price                   decimal.Decimal
+	Mode                    Mode
+	Value                   decimal.Decimal
+	Perpetual               bool
+	Leverage                int64
+	MaxLeverage             int64
+	VerifyPerpetualSettings bool
+	MarginMode              string
+	MaxNotional             decimal.Decimal
+	MaxPosition             decimal.Decimal
 }
 
 // Prepare reads current market and account state before creating an order intent.
@@ -75,6 +76,9 @@ func Prepare(venue MarketVenue, in Preparation) (exchange.OrderRequest, error) {
 		p, err := venue.GetPosition(in.Symbol)
 		if err != nil {
 			return exchange.OrderRequest{}, err
+		}
+		if in.VerifyPerpetualSettings && (p.MarginMode != in.MarginMode || !p.Leverage.Equal(decimal.NewFromInt(in.Leverage))) {
+			return exchange.OrderRequest{}, errors.New("could not confirm configured margin mode and leverage")
 		}
 		if p.Hedged || (!p.BaseQuantity.IsZero() && p.MarginMode != in.MarginMode) {
 			return exchange.OrderRequest{}, errors.New("position or margin mode does not match route")

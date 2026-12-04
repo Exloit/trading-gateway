@@ -170,6 +170,9 @@ func (a *Adapter) GetBalance(asset string) (decimal.Decimal, error) {
 func (a *Adapter) GetPosition(symbol string) (exchange.Position, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if client, ok := a.client.(*ccxt.Bybit); ok && a.authenticated && a.perpetual {
+		return a.bybitLinearPosition(client, symbol)
+	}
 	positions, err := a.client.FetchPositions(ccxt.WithFetchPositionsSymbols([]string{symbol}))
 	if err != nil {
 		return exchange.Position{}, err
@@ -211,6 +214,10 @@ func (a *Adapter) GetPosition(symbol string) (exchange.Position, error) {
 func (a *Adapter) OneWay(symbol string) (bool, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if client, ok := a.client.(*ccxt.Bybit); ok && a.authenticated && a.perpetual {
+		p, err := a.bybitLinearPosition(client, symbol)
+		return err == nil && !p.Hedged, err
+	}
 	if a.venue == "bybit" {
 		positions, err := a.client.FetchPositions(ccxt.WithFetchPositionsSymbols([]string{symbol}))
 		if err != nil {
@@ -301,12 +308,17 @@ func (a *Adapter) PlaceOrder(r exchange.OrderRequest) (exchange.Order, error) {
 func (a *Adapter) GetOrder(symbol, exchangeID, clientID string) (exchange.Order, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if client, ok := a.client.(*ccxt.Bybit); ok && a.authenticated && !a.perpetual {
+	if client, ok := a.client.(*ccxt.Bybit); ok && a.authenticated {
 		market, exists := a.markets[symbol]
-		if !exists || !market.Spot || market.Id == nil {
-			return exchange.Order{}, errors.New("Bybit spot market not loaded")
+		if !exists || market.Id == nil || (!a.perpetual && !market.Spot) ||
+			(a.perpetual && (!market.Swap || market.Linear == nil || !*market.Linear || text(market.Settle) != "USDT")) {
+			return exchange.Order{}, errors.New("Bybit instrument not loaded")
 		}
-		return bybitSpotOrder(client, *market.Id, exchangeID, clientID)
+		category := "spot"
+		if a.perpetual {
+			category = "linear"
+		}
+		return bybitOrder(client, category, *market.Id, exchangeID, clientID)
 	}
 	options := []ccxt.FetchOrderOptions{ccxt.WithFetchOrderSymbol(symbol)}
 	if exchangeID == "" {

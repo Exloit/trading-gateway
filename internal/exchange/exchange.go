@@ -19,6 +19,7 @@ type Position struct {
 	BaseQuantity decimal.Decimal
 	MarginMode   string
 	Hedged       bool
+	Leverage     decimal.Decimal
 }
 
 type OrderRequest struct {

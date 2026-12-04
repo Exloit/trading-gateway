@@ -7,10 +7,10 @@ import (
 	"trading-gateway/internal/exchange"
 )
 
-// Bybit unified spot orders can be read from the realtime or history endpoint.
+// Bybit unified orders can be read from the realtime or history endpoint.
 // The generic SDK FetchOrder requires an exchange ID and does not recover by link ID.
-func bybitSpotOrder(client *ccxt.Bybit, marketID, exchangeID, clientID string) (exchange.Order, error) {
-	params := map[string]any{"category": "spot", "symbol": marketID}
+func bybitOrder(client *ccxt.Bybit, category, marketID, exchangeID, clientID string) (exchange.Order, error) {
+	params := map[string]any{"category": category, "symbol": marketID}
 	if exchangeID != "" {
 		params["orderId"] = exchangeID
 	} else if validID.MatchString(clientID) {

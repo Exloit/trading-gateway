@@ -80,10 +80,14 @@ func run(ctx context.Context, logger *slog.Logger, backup string) error {
 	}
 	var demoWorkers []*testnet.Worker
 	selected := make(map[string]bool)
-	for _, entry := range []struct{ venue, variable string }{
-		{"okx", "TG_OKX_SPOT_TESTNET_ACCOUNT"},
-		{"binance", "TG_BINANCE_SPOT_TESTNET_ACCOUNT"},
-		{"bybit", "TG_BYBIT_SPOT_TESTNET_ACCOUNT"},
+	for _, entry := range []struct {
+		venue, variable string
+		perpetual       bool
+	}{
+		{"okx", "TG_OKX_SPOT_TESTNET_ACCOUNT", false},
+		{"binance", "TG_BINANCE_SPOT_TESTNET_ACCOUNT", false},
+		{"bybit", "TG_BYBIT_SPOT_TESTNET_ACCOUNT", false},
+		{"bybit", "TG_BYBIT_PERPETUAL_TESTNET_ACCOUNT", true},
 	} {
 		account := os.Getenv(entry.variable)
 		if account == "" {
@@ -99,7 +103,7 @@ func run(ctx context.Context, logger *slog.Logger, backup string) error {
 			return errors.New("testnet account configured for multiple exchanges")
 		}
 		selected[account] = true
-		demoWorkers = append(demoWorkers, testnet.New(db, account, entry.venue, func(encrypted []byte) (testnet.Venue, error) {
+		connect := func(encrypted []byte) (testnet.Venue, error) {
 			cleartext, err := vault.Open(account, encrypted)
 			if err != nil {
 				return nil, errors.New("could not decrypt demo credentials")
@@ -113,7 +117,7 @@ func run(ctx context.Context, logger *slog.Logger, backup string) error {
 			if err := json.Unmarshal(cleartext, &credentials); err != nil {
 				return nil, errors.New("invalid stored demo credentials")
 			}
-			venue, err := ccxtadapter.New(entry.venue, false, "testnet", ccxtadapter.Credentials{Key: credentials.Key, Secret: credentials.Secret, Passphrase: credentials.Passphrase})
+			venue, err := ccxtadapter.New(entry.venue, entry.perpetual, "testnet", ccxtadapter.Credentials{Key: credentials.Key, Secret: credentials.Secret, Passphrase: credentials.Passphrase})
 			if err != nil {
 				return nil, err
 			}
@@ -121,7 +125,12 @@ func run(ctx context.Context, logger *slog.Logger, backup string) error {
 				return nil, err
 			}
 			return venue, nil
-		}))
+		}
+		if entry.perpetual {
+			demoWorkers = append(demoWorkers, testnet.NewBybitPerpetual(db, account, connect))
+		} else {
+			demoWorkers = append(demoWorkers, testnet.New(db, account, entry.venue, connect))
+		}
 	}
 	api.Register(mux, db, cfg.AdminToken, vault)
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
@@ -151,7 +160,7 @@ func run(ctx context.Context, logger *slog.Logger, backup string) error {
 					return
 				case <-ticker.C:
 					if err := demoWorker.Tick(workerCtx); err != nil && workerCtx.Err() == nil {
-						logger.Error("spot testnet worker could not advance")
+						logger.Error("testnet worker could not advance")
 					}
 				}
 			}

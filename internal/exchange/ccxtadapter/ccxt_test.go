@@ -64,3 +64,20 @@ func TestBybitSandboxUsesStringReceiveWindow(t *testing.T) {
 		t.Fatal("receive window would not be serialized as an integer string")
 	}
 }
+
+func TestBybitOneWayPositionAndHedgedRejection(t *testing.T) {
+	size := decimal.RequireFromString("0.01")
+	row := map[string]any{"symbol": "BTCUSDT", "positionIdx": float64(0), "size": "2", "side": "Sell", "leverage": "3"}
+	p, err := parseBybitPosition([]any{row}, "BTCUSDT", size)
+	if err != nil || p.Hedged || !p.BaseQuantity.Equal(decimal.RequireFromString("-0.02")) || !p.Leverage.Equal(decimal.NewFromInt(3)) {
+		t.Fatalf("position: %+v, err: %v", p, err)
+	}
+	row["positionIdx"] = float64(2)
+	p, err = parseBybitPosition([]any{row}, "BTCUSDT", size)
+	if err != nil || !p.Hedged {
+		t.Fatal("hedge mode was not identified")
+	}
+	if _, err := parseBybitPosition(nil, "BTCUSDT", size); err == nil {
+		t.Fatal("missing position mode accepted")
+	}
+}

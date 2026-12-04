@@ -23,6 +23,9 @@ func ValidateStrategy(id string, secret string, bindings []Binding, keepSecret b
 			return fmt.Errorf("invalid or duplicate binding %q", b.ID)
 		}
 		seen[b.ID] = true
+		if b.MarginMode != "" && (b.Market != "usdt_perpetual" || (b.MarginMode != "cross" && b.MarginMode != "isolated")) {
+			return errors.New("invalid binding margin mode")
+		}
 		if b.Leverage < 0 || b.Leverage > 125 || (b.Market == "spot" && b.Leverage != 0) {
 			return errors.New("invalid binding leverage")
 		}
