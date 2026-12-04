@@ -117,18 +117,22 @@ func TestPreparationRequiresExplicitSymbolMapping(t *testing.T) {
 
 type cancelVenue struct {
 	Venue
-	calls int
+	calls  int
+	filled decimal.Decimal
 }
 
 func (v *cancelVenue) GetOrder(_ string, id, client string) (exchange.Order, error) {
 	state := "submitted"
+	if v.filled.IsPositive() {
+		state = "partially_filled"
+	}
 	if v.calls != 0 {
 		state = "cancelled"
 	}
-	return exchange.Order{ID: id, ClientID: client, Status: state}, nil
+	return exchange.Order{ID: id, ClientID: client, Status: state, Filled: v.filled}, nil
 }
 func (v *cancelVenue) CancelOrder(symbol, id string) (exchange.Order, error) {
-	if symbol != "BTC/USDT" || id != "remote1" {
+	if symbol != "BTC/USDT:USDT" || id != "remote1" {
 		return exchange.Order{}, errors.New("wrong order")
 	}
 	v.calls++
@@ -136,6 +140,12 @@ func (v *cancelVenue) CancelOrder(symbol, id string) (exchange.Order, error) {
 }
 
 func TestWorkerConfirmsCancellationAfterTimeout(t *testing.T) {
+	t.Run("unfilled", func(t *testing.T) { verifyCancel(t, "submitted", decimal.Zero) })
+	t.Run("partially_filled", func(t *testing.T) { verifyCancel(t, "partially_filled", decimal.RequireFromString("0.002")) })
+}
+
+func verifyCancel(t *testing.T, state string, filled decimal.Decimal) {
+	t.Helper()
 	ctx := context.Background()
 	db, err := storage.Open(ctx, filepath.Join(t.TempDir(), "cancel.db"))
 	if err != nil {
@@ -154,11 +164,11 @@ func TestWorkerConfirmsCancellationAfterTimeout(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := db.Exec(`INSERT INTO execution_tasks(id,alert_id,binding_id,account_id,market,status)
- VALUES(1,1,'r','demo','spot','reconciling')`); err != nil {
+ VALUES(1,1,'r','demo','usdt_perpetual','reconciling')`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.Exec(`INSERT INTO execution_intents(task_id,client_order_id,request,exchange_order_id,status,created_at_ms,updated_at_ms)
- VALUES(1,'client1','{"Symbol":"BTC/USDT"}','remote1','submitted',1,1)`); err != nil {
+	if _, err := db.Exec(`INSERT INTO execution_intents(task_id,client_order_id,request,exchange_order_id,status,filled_quantity,created_at_ms,updated_at_ms)
+ VALUES(1,'client1','{"Symbol":"BTC/USDT:USDT"}','remote1',?,?,1,1)`, state, filled.String()); err != nil {
 		t.Fatal(err)
 	}
 	for range 2 {
@@ -166,14 +176,18 @@ func TestWorkerConfirmsCancellationAfterTimeout(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	fake := &cancelVenue{}
-	worker := New(db, "demo", "bybit", func([]byte) (Venue, error) { return fake, nil })
+	fake := &cancelVenue{filled: filled}
+	worker := NewBybitPerpetual(db, "demo", func([]byte) (Venue, error) { return fake, nil })
 	for range 2 {
 		if err := worker.Tick(ctx); err != nil {
 			t.Fatal(err)
 		}
 	}
 	assertState(t, db, "cancelled")
+	var storedFill string
+	if err := db.QueryRow("SELECT filled_quantity FROM execution_intents WHERE task_id=1").Scan(&storedFill); err != nil || storedFill != filled.String() {
+		t.Fatalf("preserved fill=%q, want=%s, err=%v", storedFill, filled, err)
+	}
 	if fake.calls != 1 {
 		t.Fatalf("cancellation calls = %d", fake.calls)
 	}
