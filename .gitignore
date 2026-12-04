@@ -1,0 +1,7 @@
+/data/
+/config.yaml
+/.env
+/dist/
+/coverage.out
+/trading-gateway
+/market-probe

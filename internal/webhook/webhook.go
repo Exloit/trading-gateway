@@ -1,0 +1,236 @@
+package webhook
+
+import (
+	"context"
+	"crypto/sha256"
+	"crypto/subtle"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"regexp"
+	"sync"
+	"time"
+
+	"github.com/shopspring/decimal"
+)
+
+type Binding struct {
+	ID               string            `yaml:"id"`
+	Account          string            `yaml:"account"`
+	Market           string            `yaml:"market"`
+	Symbols          map[string]string `yaml:"symbols,omitempty" json:"symbols,omitempty"`
+	QuantityMode     string            `yaml:"quantity_mode,omitempty" json:"quantity_mode,omitempty"`
+	QuantityValue    string            `yaml:"quantity_value,omitempty" json:"quantity_value,omitempty"`
+	MaxOrderNotional string            `yaml:"max_order_notional,omitempty" json:"max_order_notional,omitempty"`
+	MaxPosition      string            `yaml:"max_position,omitempty" json:"max_position,omitempty"`
+	Leverage         int64             `yaml:"leverage,omitempty" json:"leverage,omitempty"`
+}
+
+type Strategy struct {
+	Secret   string
+	Bindings []Binding
+}
+
+type signal struct {
+	ID        string    `json:"signal_id"`
+	Symbol    string    `json:"symbol"`
+	Action    string    `json:"action"`
+	OrderType string    `json:"order_type,omitempty"`
+	Quantity  string    `json:"quantity,omitempty"`
+	Price     string    `json:"price,omitempty"`
+	OrderID   string    `json:"order_id,omitempty"`
+	Timestamp time.Time `json:"timestamp"`
+}
+
+type rate struct {
+	until time.Time
+	count int
+}
+
+type receiver struct {
+	db     *sql.DB
+	lookup func(context.Context, string) ([32]byte, []Binding, bool, error)
+	window time.Duration
+	now    func() time.Time
+	mu     sync.Mutex
+	rates  map[string]rate
+}
+
+const maxBody = 8 << 10
+
+var identifier = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,128}$`)
+var symbolPattern = regexp.MustCompile(`^[A-Z0-9]{1,32}/[A-Z0-9]{1,32}(:[A-Z0-9]{1,32})?$`)
+var decimalPattern = regexp.MustCompile(`^[0-9]{1,30}(\.[0-9]{1,18})?$`)
+
+func New(db *sql.DB, strategies map[string]Strategy, window time.Duration, now func() time.Time) http.Handler {
+	lookup := func(_ context.Context, id string) ([32]byte, []Binding, bool, error) {
+		strategy, ok := strategies[id]
+		return sha256.Sum256([]byte(strategy.Secret)), strategy.Bindings, ok && strategy.Secret != "", nil
+	}
+	return &receiver{db: db, lookup: lookup, window: window, now: now, rates: make(map[string]rate)}
+}
+
+func NewPersistent(db *sql.DB, window time.Duration, now func() time.Time) http.Handler {
+	lookup := func(ctx context.Context, id string) ([32]byte, []Binding, bool, error) {
+		var digest [32]byte
+		var stored []byte
+		var routes string
+		err := db.QueryRowContext(ctx, "SELECT secret_digest,bindings FROM strategies WHERE id=? AND enabled=1", id).Scan(&stored, &routes)
+		if errors.Is(err, sql.ErrNoRows) {
+			return digest, nil, false, nil
+		}
+		if err != nil {
+			return digest, nil, false, err
+		}
+		copy(digest[:], stored)
+		var bindings []Binding
+		err = json.Unmarshal([]byte(routes), &bindings)
+		return digest, bindings, len(stored) == len(digest), err
+	}
+	return &receiver{db: db, lookup: lookup, window: window, now: now, rates: make(map[string]rate)}
+}
+
+func (h *receiver) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Secret string `json:"secret"`
+		signal
+	}
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&body); err != nil {
+		rejectJSON(w, err)
+		return
+	}
+	if err := decoder.Decode(new(json.RawMessage)); err != io.EOF {
+		rejectJSON(w, err)
+		return
+	}
+
+	id := r.PathValue("strategy_id")
+	expected, bindings, exists, err := h.lookup(r.Context(), id)
+	if err != nil {
+		respond(w, http.StatusServiceUnavailable, "storage_unavailable")
+		return
+	}
+	supplied := sha256.Sum256([]byte(body.Secret))
+	match := subtle.ConstantTimeCompare(supplied[:], expected[:])
+	if match != 1 || !exists {
+		respond(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+	now := h.now().UTC()
+	if !h.allow(id, now) {
+		w.Header().Set("Retry-After", "60")
+		respond(w, http.StatusTooManyRequests, "rate_limited")
+		return
+	}
+	if !body.signal.valid() || now.Sub(body.Timestamp) > h.window || body.Timestamp.Sub(now) > 30*time.Second {
+		respond(w, http.StatusUnprocessableEntity, "invalid_signal")
+		return
+	}
+	body.Timestamp = body.Timestamp.UTC()
+	duplicate, err := h.persist(r.Context(), id, body.signal, bindings, now)
+	if err != nil {
+		respond(w, http.StatusServiceUnavailable, "storage_unavailable")
+		return
+	}
+	if duplicate {
+		respond(w, http.StatusOK, "duplicate")
+		return
+	}
+	respond(w, http.StatusAccepted, "accepted")
+}
+
+func rejectJSON(w http.ResponseWriter, err error) {
+	var tooLarge *http.MaxBytesError
+	if errors.As(err, &tooLarge) {
+		respond(w, http.StatusRequestEntityTooLarge, "body_too_large")
+		return
+	}
+	respond(w, http.StatusBadRequest, "invalid_json")
+}
+
+func respond(w http.ResponseWriter, status int, code string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(map[string]string{"code": code})
+}
+
+func (h *receiver) allow(id string, now time.Time) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	current := h.rates[id]
+	if !now.Before(current.until) {
+		current = rate{until: now.Add(time.Minute)}
+	}
+	if current.count >= 120 {
+		return false
+	}
+	current.count++
+	h.rates[id] = current
+	return true
+}
+
+func (s signal) valid() bool {
+	if !identifier.MatchString(s.ID) || !symbolPattern.MatchString(s.Symbol) || s.Timestamp.IsZero() {
+		return false
+	}
+	switch s.Action {
+	case "cancel":
+		return identifier.MatchString(s.OrderID) && s.OrderType == "" && s.Quantity == "" && s.Price == ""
+	case "buy", "sell", "open_long", "open_short", "close_long", "close_short", "reverse_long", "reverse_short":
+	default:
+		return false
+	}
+	return s.OrderID == "" && (s.Quantity == "" || positive(s.Quantity)) &&
+		((s.OrderType == "market" && s.Price == "") || (s.OrderType == "limit" && positive(s.Price)))
+}
+
+func positive(value string) bool {
+	if !decimalPattern.MatchString(value) {
+		return false
+	}
+	amount, err := decimal.NewFromString(value)
+	return err == nil && amount.IsPositive()
+}
+
+func (h *receiver) persist(ctx context.Context, strategy string, s signal, bindings []Binding, now time.Time) (bool, error) {
+	payload, err := json.Marshal(s)
+	if err != nil {
+		return false, err
+	}
+	tx, err := h.db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+
+	var id int64
+	err = tx.QueryRowContext(ctx, `INSERT INTO webhook_alerts (strategy_id, signal_id, payload, received_at_ms, expires_at_ms)
+   VALUES (?, ?, ?, ?, ?) ON CONFLICT(strategy_id, signal_id) DO NOTHING RETURNING id`,
+		strategy, s.ID, string(payload), now.UnixMilli(), s.Timestamp.Add(h.window).UnixMilli()).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return true, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	for _, binding := range bindings {
+		status, reason := "pending", ""
+		if (binding.Market == "spot" && s.Action != "buy" && s.Action != "sell" && s.Action != "cancel") ||
+			(binding.Market == "usdt_perpetual" && (s.Action == "buy" || s.Action == "sell")) {
+			status, reason = "rejected", "incompatible_market_action"
+		}
+		route, err := json.Marshal(binding)
+		if err != nil {
+			return false, err
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO execution_tasks (alert_id, binding_id, account_id, market, status, error_code, route)
+    VALUES (?, ?, ?, ?, ?, ?, ?)`, id, binding.ID, binding.Account, binding.Market, status, reason, string(route)); err != nil {
+			return false, err
+		}
+	}
+	return false, tx.Commit()
+}

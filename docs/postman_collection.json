@@ -1,0 +1,374 @@
+{
+  "info": {
+    "name": "TradingGateway",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "Health",
+      "request": {
+        "method": "GET",
+        "url": "{{base_url}}/health"
+      }
+    },
+    {
+      "name": "Send signal",
+      "request": {
+        "method": "POST",
+        "url": "{{base_url}}/api/v1/webhook/{{strategy_id}}",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"secret\": \"{{webhook_secret}}\",\n  \"signal_id\": \"{{$guid}}\",\n  \"symbol\": \"BTC/USDT\",\n  \"action\": \"buy\",\n  \"order_type\": \"market\",\n  \"quantity\": \"0.01\",\n  \"timestamp\": \"{{$isoTimestamp}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "List alerts",
+      "request": {
+        "method": "GET",
+        "url": "{{base_url}}/api/v1/alerts",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{admin_token}}",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Get alert",
+      "request": {
+        "method": "GET",
+        "url": "{{base_url}}/api/v1/alerts/{{alert_id}}",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{admin_token}}",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "List tasks",
+      "request": {
+        "method": "GET",
+        "url": "{{base_url}}/api/v1/tasks",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{admin_token}}",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "List orders",
+      "request": {
+        "method": "GET",
+        "url": "{{base_url}}/api/v1/orders",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{admin_token}}",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "List simulated balances",
+      "request": {
+        "method": "GET",
+        "url": "{{base_url}}/api/v1/balances",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{admin_token}}",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "List exchange accounts",
+      "request": {
+        "method": "GET",
+        "url": "{{base_url}}/api/v1/accounts",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{admin_token}}",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Create exchange account",
+      "request": {
+        "method": "POST",
+        "url": "{{base_url}}/api/v1/accounts",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{admin_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"id\": \"{{account_id}}\",\n  \"name\": \"Demo exchange account\",\n  \"exchange\": \"okx\",\n  \"environment\": \"testnet\",\n  \"enabled\": false,\n  \"api_key\": \"{{exchange_key}}\",\n  \"api_secret\": \"{{exchange_secret}}\",\n  \"passphrase\": \"{{exchange_passphrase}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "Replace exchange account and credentials",
+      "request": {
+        "method": "PUT",
+        "url": "{{base_url}}/api/v1/accounts/{{account_id}}",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{admin_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"id\": \"{{account_id}}\",\n  \"name\": \"Demo exchange account\",\n  \"exchange\": \"okx\",\n  \"environment\": \"testnet\",\n  \"enabled\": false,\n  \"api_key\": \"{{exchange_key}}\",\n  \"api_secret\": \"{{exchange_secret}}\",\n  \"passphrase\": \"{{exchange_passphrase}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "Pause task execution",
+      "request": {
+        "method": "POST",
+        "url": "{{base_url}}/api/v1/system/pause",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{admin_token}}",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Resume task execution",
+      "request": {
+        "method": "POST",
+        "url": "{{base_url}}/api/v1/system/resume",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{admin_token}}",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "List positions",
+      "request": {
+        "method": "GET",
+        "url": "{{base_url}}/api/v1/positions",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{admin_token}}",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "List strategies",
+      "request": {
+        "method": "GET",
+        "url": "{{base_url}}/api/v1/strategies",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{admin_token}}",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Create strategy",
+      "request": {
+        "method": "POST",
+        "url": "{{base_url}}/api/v1/strategies",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{admin_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"id\": \"{{strategy_id}}\",\n  \"enabled\": true,\n  \"bindings\": [\n    {\n      \"id\": \"spot\",\n      \"account\": \"local-account\",\n      \"market\": \"spot\"\n    }\n  ],\n  \"secret\": \"{{webhook_secret}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "Update strategy",
+      "request": {
+        "method": "PUT",
+        "url": "{{base_url}}/api/v1/strategies/{{strategy_id}}",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{admin_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"id\": \"{{strategy_id}}\",\n  \"enabled\": true,\n  \"bindings\": [\n    {\n      \"id\": \"spot\",\n      \"account\": \"local-account\",\n      \"market\": \"spot\"\n    }\n  ]\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "Cancel simulated order",
+      "request": {
+        "method": "POST",
+        "url": "{{base_url}}/api/v1/orders/{{order_id}}/cancel",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{admin_token}}",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://127.0.0.1:8080"
+    },
+    {
+      "key": "strategy_id",
+      "value": "btc-spot"
+    },
+    {
+      "key": "account_id",
+      "value": "exchange-demo"
+    },
+    {
+      "key": "alert_id",
+      "value": "1"
+    },
+    {
+      "key": "order_id",
+      "value": "1"
+    }
+  ]
+}

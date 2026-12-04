@@ -1,0 +1,264 @@
+openapi: 3.0.3
+info:
+  title: TradingGateway
+  version: 0.2.0
+  description: Implemented endpoints for ingestion, simulation, and local administration.
+servers:
+  - url: http://127.0.0.1:8080
+security:
+  - adminBearer: []
+paths:
+  /health:
+    get:
+      security: []
+      responses:
+        '200':
+          description: Database reachable
+        '503':
+          description: Database unavailable
+  /api/v1/webhook/{strategy_id}:
+    post:
+      security: []
+      parameters:
+        - in: path
+          name: strategy_id
+          required: true
+          schema: {type: string}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [secret, signal_id, symbol, action, timestamp]
+              properties:
+                secret: {type: string, format: password}
+                signal_id: {type: string}
+                symbol: {type: string}
+                action:
+                  type: string
+                  enum: [buy, sell, open_long, open_short, close_long, close_short, reverse_long, reverse_short, cancel]
+                order_type: {type: string, enum: [market, limit]}
+                quantity: {type: string}
+                price: {type: string}
+                order_id: {type: string}
+                timestamp: {type: string, format: date-time}
+      responses:
+        '200': {description: Duplicate strategy and signal ID}
+        '202': {description: Alert and route tasks committed}
+        '400': {description: Invalid JSON}
+        '401': {description: Invalid strategy or secret}
+        '413': {description: Request body exceeds 8 KiB}
+        '422': {description: Invalid or stale signal}
+        '429': {description: Strategy request limit exceeded}
+        '503': {description: Storage unavailable}
+  /api/v1/alerts:
+    get:
+      summary: List alerts
+      parameters:
+        - {in: query, name: after, schema: {type: integer, minimum: 0}}
+        - {in: query, name: limit, schema: {type: integer, minimum: 1, maximum: 100}}
+      responses:
+        '200': {description: Success}
+        '401': {description: Invalid admin token}
+        '403': {description: Loopback access required}
+        '503': {description: Storage or credential key unavailable}
+  /api/v1/alerts/{id}:
+    get:
+      summary: Get alert
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: {type: string}
+      responses:
+        '200': {description: Success}
+        '401': {description: Invalid admin token}
+        '403': {description: Loopback access required}
+        '503': {description: Storage or credential key unavailable}
+  /api/v1/tasks:
+    get:
+      summary: List tasks
+      parameters:
+        - {in: query, name: after, schema: {type: integer, minimum: 0}}
+        - {in: query, name: limit, schema: {type: integer, minimum: 1, maximum: 100}}
+      responses:
+        '200': {description: Success}
+        '401': {description: Invalid admin token}
+        '403': {description: Loopback access required}
+        '503': {description: Storage or credential key unavailable}
+  /api/v1/orders:
+    get:
+      summary: List orders
+      parameters:
+        - {in: query, name: after, schema: {type: integer, minimum: 0}}
+        - {in: query, name: limit, schema: {type: integer, minimum: 1, maximum: 100}}
+      responses:
+        '200': {description: Success}
+        '401': {description: Invalid admin token}
+        '403': {description: Loopback access required}
+        '503': {description: Storage or credential key unavailable}
+  /api/v1/balances:
+    get:
+      summary: List simulated balances
+      parameters:
+        - {in: query, name: after, schema: {type: integer, minimum: 0}}
+        - {in: query, name: limit, schema: {type: integer, minimum: 1, maximum: 100}}
+      responses:
+        '200': {description: Success}
+        '401': {description: Invalid admin token}
+        '403': {description: Loopback access required}
+        '503': {description: Storage or credential key unavailable}
+  /api/v1/accounts:
+    get:
+      summary: List exchange accounts
+      parameters:
+        - {in: query, name: after, schema: {type: integer, minimum: 0}}
+        - {in: query, name: limit, schema: {type: integer, minimum: 1, maximum: 100}}
+      responses:
+        '200': {description: Success}
+        '401': {description: Invalid admin token}
+        '403': {description: Loopback access required}
+        '503': {description: Storage or credential key unavailable}
+    post:
+      summary: Create exchange account
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AccountInput'}
+      responses:
+        '201': {description: Success}
+        '401': {description: Invalid admin token}
+        '403': {description: Loopback access required}
+        '503': {description: Storage or credential key unavailable}
+  /api/v1/accounts/{id}:
+    put:
+      summary: Replace exchange account and credentials
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: {type: string}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AccountInput'}
+      responses:
+        '200': {description: Success}
+        '401': {description: Invalid admin token}
+        '403': {description: Loopback access required}
+        '503': {description: Storage or credential key unavailable}
+  /api/v1/system/pause:
+    post:
+      summary: Pause task execution
+      responses:
+        '200': {description: Success}
+        '401': {description: Invalid admin token}
+        '403': {description: Loopback access required}
+        '503': {description: Storage or credential key unavailable}
+  /api/v1/system/resume:
+    post:
+      summary: Resume task execution
+      responses:
+        '200': {description: Success}
+        '401': {description: Invalid admin token}
+        '403': {description: Loopback access required}
+        '503': {description: Storage or credential key unavailable}
+  /api/v1/positions:
+    get:
+      summary: List open simulated positions
+      parameters:
+        - {in: query, name: after, schema: {type: integer, minimum: 0}}
+        - {in: query, name: limit, schema: {type: integer, minimum: 1, maximum: 100}}
+      responses:
+        '200': {description: Positions}
+        '401': {description: Invalid admin token}
+        '403': {description: Loopback access required}
+  /api/v1/strategies:
+    get:
+      summary: List persisted strategies
+      responses:
+        '200': {description: Strategies}
+        '401': {description: Invalid admin token}
+    post:
+      summary: Create strategy
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/StrategyInput'}
+      responses:
+        '201': {description: Strategy created}
+        '409': {description: Strategy ID already exists}
+  /api/v1/strategies/{id}:
+    put:
+      summary: Replace strategy bindings or rotate its webhook secret
+      parameters:
+        - {in: path, name: id, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/StrategyInput'}
+      responses:
+        '200': {description: Strategy updated}
+        '404': {description: Strategy unknown}
+
+  /api/v1/orders/{id}/cancel:
+    post:
+      summary: Cancel an open simulated order and release its reserved balance
+      parameters:
+        - {in: path, name: id, required: true, schema: {type: integer, minimum: 1}}
+      responses:
+        '200': {description: Order cancelled}
+        '401': {description: Invalid admin token}
+        '403': {description: Loopback access required}
+        '409': {description: Order is not open}
+
+components:
+  securitySchemes:
+    adminBearer:
+      type: http
+      scheme: bearer
+  schemas:
+    AccountInput:
+      type: object
+      required: [name, exchange, environment, api_key, api_secret]
+      properties:
+        id: {type: string}
+        name: {type: string}
+        exchange: {type: string, enum: [binance, bybit, okx]}
+        environment: {type: string, enum: [testnet, live]}
+        enabled: {type: boolean}
+        api_key: {type: string, format: password}
+        api_secret: {type: string, format: password}
+        passphrase: {type: string, format: password}
+    StrategyInput:
+      type: object
+      required: [bindings]
+      description: Supply id and secret on creation. Include enabled on update to replace strategy state. Omitting secret on update preserves the existing secret.
+      properties:
+        id: {type: string}
+        enabled: {type: boolean}
+        secret: {type: string, format: password, minLength: 32}
+        bindings:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required: [id, account, market]
+            properties:
+              id: {type: string}
+              account: {type: string}
+              market: {type: string, enum: [spot, usdt_perpetual]}
+              quantity_mode: {type: string}
+              quantity_value: {type: string}
+              max_order_notional: {type: string}
+              max_position: {type: string}
+              leverage: {type: integer, minimum: 0, maximum: 125}
+              symbols:
+                type: object
+                additionalProperties: {type: string}

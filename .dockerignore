@@ -1,0 +1,8 @@
+.git
+.ai
+.env
+config.yaml
+data
+dist
+coverage.out
+trading-gateway

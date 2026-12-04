@@ -1,0 +1,118 @@
+package api
+
+import (
+	"database/sql"
+	"encoding/json"
+	"io"
+	"net/http"
+	"regexp"
+	"strings"
+
+	"trading-gateway/internal/security"
+)
+
+var accountID = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,128}$`)
+
+type account struct {
+	Cursor      int64  `json:"cursor"`
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Exchange    string `json:"exchange"`
+	Environment string `json:"environment"`
+	Enabled     bool   `json:"enabled"`
+	CreatedAt   string `json:"created_at"`
+	UpdatedAt   string `json:"updated_at"`
+}
+
+type credentials struct {
+	APIKey     string `json:"api_key"`
+	APISecret  string `json:"api_secret"`
+	Passphrase string `json:"passphrase,omitempty"`
+}
+
+func scanAccount(s scanner) (account, error) {
+	var a account
+	err := s.Scan(&a.Cursor, &a.ID, &a.Name, &a.Exchange, &a.Environment, &a.Enabled, &a.CreatedAt, &a.UpdatedAt)
+	return a, err
+}
+
+func putAccount(db *sql.DB, vault *security.Vault, update bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if vault == nil {
+			output(w, http.StatusServiceUnavailable, map[string]string{"code": "master_key_unavailable"})
+			return
+		}
+		var input struct {
+			ID          string `json:"id"`
+			Name        string `json:"name"`
+			Exchange    string `json:"exchange"`
+			Environment string `json:"environment"`
+			Enabled     bool   `json:"enabled"`
+			credentials
+		}
+		decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10))
+		decoder.DisallowUnknownFields()
+		if err := decoder.Decode(&input); err != nil || decoder.Decode(new(json.RawMessage)) != io.EOF {
+			output(w, http.StatusBadRequest, map[string]string{"code": "invalid_json"})
+			return
+		}
+		if update {
+			id := r.PathValue("id")
+			if input.ID != "" && input.ID != id {
+				output(w, http.StatusUnprocessableEntity, map[string]string{"code": "account_id_mismatch"})
+				return
+			}
+			input.ID = id
+		}
+		if !accountID.MatchString(input.ID) || strings.TrimSpace(input.Name) == "" || len(input.Name) > 128 ||
+			(input.Exchange != "binance" && input.Exchange != "bybit" && input.Exchange != "okx") ||
+			(input.Environment != "testnet" && input.Environment != "live") ||
+			(input.Environment == "live" && input.Enabled) ||
+			input.APIKey == "" || input.APISecret == "" || (input.Exchange == "okx" && input.Passphrase == "") {
+			output(w, http.StatusUnprocessableEntity, map[string]string{"code": "invalid_account"})
+			return
+		}
+		plaintext, err := json.Marshal(input.credentials)
+		if err != nil {
+			unavailable(w)
+			return
+		}
+		defer clear(plaintext)
+		encrypted, err := vault.Seal(input.ID, plaintext)
+		if err != nil {
+			unavailable(w)
+			return
+		}
+		ctx := r.Context()
+		var result sql.Result
+		if update {
+			result, err = db.ExecContext(ctx, `UPDATE exchange_accounts SET name=?,exchange=?,environment=?,enabled=?,
+    encrypted_credentials=?,updated_at=CURRENT_TIMESTAMP WHERE id=?`, input.Name, input.Exchange, input.Environment, input.Enabled, encrypted, input.ID)
+		} else {
+			result, err = db.ExecContext(ctx, `INSERT INTO exchange_accounts (id,name,exchange,environment,enabled,encrypted_credentials)
+    VALUES (?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING`, input.ID, input.Name, input.Exchange, input.Environment, input.Enabled, encrypted)
+		}
+		if err != nil {
+			unavailable(w)
+			return
+		}
+		affected, err := result.RowsAffected()
+		if err != nil {
+			unavailable(w)
+			return
+		}
+		if affected == 0 {
+			if update {
+				output(w, http.StatusNotFound, map[string]string{"code": "account_not_found"})
+			} else {
+				output(w, http.StatusConflict, map[string]string{"code": "account_exists"})
+			}
+			return
+		}
+		status := http.StatusCreated
+		if update {
+			status = http.StatusOK
+		}
+		output(w, status, map[string]string{"id": input.ID})
+	}
+}

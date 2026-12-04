@@ -1,0 +1,69 @@
+# TradingGateway
+
+TradingGateway 接收 TradingView 告警，用 SQLite 持久化写入告警与每个路由的执行任务。当前网关可以本地模拟 USDT 现货市价单、限价单和撤单，也支持配置后的 USDT 永续市价开仓、平仓与反转，提供查询、暂停、恢复和加密保存交易所账户凭证的本地管理接口。
+
+## 运行本地模拟
+
+从源码构建需要 Go 1.26 或更高版本。也可使用 `dist/` 中本次生成的二进制。
+
+```sh
+make build
+cp -n config.example.yaml config.yaml
+export TG_BTC_WEBHOOK_SECRET="$(openssl rand -hex 32)"
+export TG_ADMIN_TOKEN="$(openssl rand -hex 32)"
+./trading-gateway
+```
+
+默认监听 `127.0.0.1:8080`，首次启动初始化 `data/trading.db`。可用 `TG_CONFIG`、`TG_LISTEN` 和 `TG_DATABASE` 分别覆盖配置路径、监听地址和数据库路径。示例的模拟账户首次初始化时获得 1000 USDT。后续重启保留持久化余额，配置中的初始余额只在第一次创建账户时使用。更新模拟报价后重启可驱动存量限价单成交。
+
+```sh
+curl -fsS http://127.0.0.1:8080/health
+curl -fsS -X POST http://127.0.0.1:8080/api/v1/webhook/btc-spot \
+  -H 'Content-Type: application/json' \
+  --data "{\"secret\":\"$TG_BTC_WEBHOOK_SECRET\",\"signal_id\":\"local-$(date +%s)\",\"symbol\":\"BTC/USDT\",\"action\":\"buy\",\"order_type\":\"market\",\"quantity\":\"0.01\",\"timestamp\":\"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"}"
+curl -fsS -H "Authorization: Bearer $TG_ADMIN_TOKEN" http://127.0.0.1:8080/api/v1/orders
+```
+
+## TradingView 协议
+
+使用 `POST /api/v1/webhook/{strategy_id}`。告警模板示例：
+
+```json
+{
+  "secret": "在 TradingView 中填写该策略的独立密钥",
+  "signal_id": "btc-spot-{{strategy.order.id}}-{{timenow}}",
+  "timestamp": "{{timenow}}",
+  "symbol": "BTC/USDT",
+  "action": "buy",
+  "order_type": "market",
+  "quantity": "0.01"
+}
+```
+
+每次不同的交易决策必须在同一策略下使用不同的 `signal_id`。同一决策的重试必须重用原 ID。如果同一 ID 在同一秒内可能对应多笔决策，策略需要再加一个稳定、可区分决策的标识；TradingView 策略订单 ID 可重复使用。成功写入返回 HTTP 202，已接收的重复请求返回 200。限价单提供正数字符串 `price`。撤单使用 `action=cancel`，以 `order_id` 指定同一模拟账户的 Client Order ID，不带数量或订单类型。永续模拟使用 `market=usdt_perpetual` 的路由、`contracts` 合约乘数与张数步长、`max_leverage` 和带结算币的交易对，如 `BTC/USDT:USDT`。本地永续成交数量单位为张，持仓数量单位为基础币。
+
+模拟路由可配置 `symbols` 映射白名单、`quantity_mode`、`quantity_value`、`max_order_notional` 和 `max_position`。默认读取 TradingView 数量。报价和成交金额使用 Decimal。模拟报价是配置值，不反映实时市场；模拟手续费为零。
+
+## 本地管理与 HTTPS
+
+`TG_ADMIN_TOKEN` 启用回环地址管理接口。账户增改接口另需设置 `TG_MASTER_KEY`，格式为 32 字节随机值的 Base64，可用 `openssl rand -base64 32` 生成。务必在重启后继续提供同一主密钥。YAML 策略首次启动时写入 SQLite，之后通过管理接口更新绑定或轮换密钥，重启会保留这些变更。请在后续启动时继续提供示例策略环境变量。状态查询和请求格式见 [OpenAPI](docs/openapi.yaml) 与 [Postman Collection](docs/postman_collection.json)。
+
+HTTPS 反向代理只转发 Webhook 路径，将其余路径留在本地管理监听地址。例如现有 Nginx TLS server 配置可加入：
+
+```nginx
+location ~ ^/api/v1/webhook/[A-Za-z0-9_.-]+$ {
+    client_max_body_size 8k;
+    proxy_pass http://127.0.0.1:8080;
+}
+location / { return 404; }
+```
+
+Docker 构建使用 `docker build -t trading-gateway .`。容器内公开 Webhook 时设置 `TG_LISTEN=0.0.0.0:8080`，建议从宿主机回环地址映射端口，并持久化 `/data`，绑定目录确保 UID 65532 可写。通过只读挂载提供配置，通过环境注入 Secret。
+
+## 备份与恢复
+
+运行 `./trading-gateway -backup /path/new-backup.db` 生成包含已提交 WAL 数据的一致快照，目标文件必须不存在。恢复时可用 `TG_DATABASE=/path/new-backup.db ./trading-gateway -backup /path/restored.db` 复制到新路径。核对快照后在计划重启时切换 `TG_DATABASE` 到恢复文件。账户凭证解密仍依赖原主密钥。
+
+## 验证范围
+
+`make test-local` 和 `make check-local` 运行基础网关、业务和模拟方案的检查。全项目检查使用 `make test` 与 `make check`。独立 CCXT 公开市场探针使用 `make probe`，适配器用 `go test ./internal/exchange/ccxtadapter`。三家交易所的配置及加密存储与本地模拟已经分开。交易所适配、测试网私有接口和实盘订单均未完成端到端验证。详见 [测试报告](TEST_REPORT.md) 与 [.ai 路线图](.ai/ROADMAP.md)。

@@ -1,0 +1,57 @@
+# 首次开发验证报告
+
+日期 2026-12-04。主机 Linux AMD64，Go 1.27.4。锁定 CCXT Go v4.5.95、modernc.org/sqlite v1.64.0。CCXT 与 SQLite 模块分别声明最低 Go 1.25.0 和 1.26.0，本项目采用后者。
+
+## 技术核查
+
+- 在 [CCXT 官方仓库](https://github.com/ccxt/ccxt) 及 [Go 模块版本记录](https://proxy.golang.org/github.com/ccxt/ccxt/go/v4/@v/v4.5.95.mod) 核对 SDK。直接检查下载的 v4.5.95 Go 源码。
+- SDK 的统一入口使用 `LoadMarkets(...any) (map[string]MarketInterface, error)`，市场模型提供 `ContractSize`、`Precision` 和 `Limits`。下单接受 `float64` 数量、可选参数，业务计算保留 Decimal 设计。
+- Bybit 继承基类的持仓模式入口，交易所实现未声明该能力。适配阶段需单独验证，不能仅依赖方法签名。
+- `go mod verify` 校验通过。SQLite 测试覆盖每个连接的 WAL、FULL、5 秒忙等待、外键检查和重启后迁移状态。
+- Docker 命令在主机上不可用。交易所凭证未提供，未执行私有 API、测试网或实盘操作。
+
+## 基础服务
+
+| 验证 | 结果 |
+| --- | --- |
+| `go mod tidy`、`go fmt ./...` | 通过 |
+| `go vet ./cmd/gateway ./internal/storage` | 通过 |
+| `CGO_ENABLED=0 go test -v ./internal/storage` | 通过 |
+| `CGO_ENABLED=0 go build -trimpath -o /tmp/tg-gateway ./cmd/gateway` | Linux AMD64，静态链接 |
+| Linux 进程冒烟 | `GET /health` 返回 HTTP 200，临时文件数据库自动迁移，SIGTERM 后退出码为 0 |
+| `go test -race ./cmd/gateway ./internal/storage` | 通过，网关入口由进程冒烟测试覆盖 |
+| `go test -coverprofile=/tmp/tg-coverage.out ./cmd/gateway ./internal/storage` | 通过，storage 语句覆盖率 69.4%，进程冒烟未纳入覆盖率 |
+| `GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -o /tmp/tg-gateway-darwin-arm64 ./cmd/gateway` | 通过，确认生成 Mach-O ARM64，当前主机为 Linux |
+
+## 交易所公开 REST
+
+直接读取公开市场元数据并检查 BTC/USDT 对应市场的交易状态，永续同时检查合约类别与 USDT 结算币。
+
+| 交易所 | 现货 | USDT 永续 |
+| --- | --- | --- |
+| Binance | BTCUSDT，TRADING | BTCUSDT，TRADING |
+| Bybit | BTCUSDT，Trading | BTCUSDT，Trading |
+| OKX | BTC-USDT，live | BTC-USDT-SWAP，live，`ctVal=0.01` |
+
+OKX 带 instId 的 Python HTTP 请求返回 403，改用 curl 读取公开市场列表后，从响应中匹配合约并检查元数据。此处的 OKX 合约乘数是观测值，适配器须以市场响应为准。
+
+接口地址见 [Binance 现货](https://api.binance.com/api/v3/exchangeInfo?symbol=BTCUSDT)、[Binance 合约](https://fapi.binance.com/fapi/v1/exchangeInfo)、[Bybit](https://api.bybit.com/v5/market/instruments-info?category=linear&symbol=BTCUSDT) 和 [OKX](https://www.okx.com/api/v5/public/instruments?instType=SWAP)。
+
+## CCXT Go SDK 探针
+
+源码签名和公开 REST 已核查。SDK 探针仍缺少一次完成的 SDK 编译和运行。本机约 3.6 GiB RAM、2 GiB swap，常规编译和低资源编译均出现持续换页，手动停止构建。最后一次尝试为 `CGO_ENABLED=0 GOGC=15 GOMAXPROCS=2 GOMEMLIMIT=2200MiB go build -p 1 -gcflags='github.com/ccxt/ccxt/go/v4=-N -l -dwarf=false -c=1' -o /tmp/tg-market-probe ./cmd/market-probe`。根模块的全包 vet、单测、竞态和覆盖率仍待包含该 SDK 命令的验证，表中列的是已执行的网关与存储范围。
+
+## 第二次开发验证
+
+- 并发提交同一告警只产生一条告警及一组任务，注入任务写入失败后事务回滚。持久租约可回收，旧租约无法完成已重领任务。
+- 本地模拟覆盖现货市价、限价、资金预留、取消/释放、改善价成交、永续开仓/平仓/反转。永续示例验证 0.02 基础币在 0.01 合约乘数下提交 2 张。
+- 带随机测试密钥的实际进程验证了 Webhook → 模拟订单 → 余额查询、重复告警、账户加密存储，以及暂停和恢复。凭证 AES-GCM 测试覆盖随机 nonce、账户关联、短密钥与篡改拒绝。
+- 模拟交易所测试验证提交意图先于网络调用，结果未知时重新查询同一 Client Order ID，提交次数仍为 1。该测试没有连接真实平台。
+- SQLite 备份测试验证包含已提交 WAL 数据，且拒绝覆盖现有文件。运行命令与边界见 README。
+- 使用 6 GiB 临时交换文件重试 SDK 编译，进程持续换页且未生成产物，终止编译后卸载并删除临时文件。本机恢复原有交换设置。SDK 编译与适配参数测试尚未通过执行验证。
+
+### 最终本地检查
+
+`go mod tidy`、`go mod verify`、`go fmt ./...`、`make test-local`、`make check-local` 均完成。后两项的范围为网关及无需编译 CCXT SDK 的业务包。最新覆盖率为 api 21.3%、executor 63.4%、security 78.9%、simulation 66.4%、storage 68.7%、webhook 46.6%。自主进程冒烟未计入 Go 语句覆盖率。
+
+重新构建 CGO_ENABLED=0 的 Linux AMD64 和 macOS ARM64 网关，分别确认 ELF 和 Mach-O 类型。Linux 运行端到端模拟冒烟测试成功。macOS 产物为交叉构建。Postman 文件经 JSON 语法校验。当前环境缺少 Docker，未构建镜像。全模块测试、适配器 SDK 测试、六场景私有接口及测试网待验证，未执行实盘操作。

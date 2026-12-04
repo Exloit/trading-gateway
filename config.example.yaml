@@ -1,0 +1,17 @@
+listen: 127.0.0.1:8080
+database: data/trading.db
+signal_window_seconds: 120
+strategies:
+  btc-spot:
+    secret_env: TG_BTC_WEBHOOK_SECRET
+    bindings:
+      - id: btc-spot-primary
+        account: local-account
+        market: spot
+simulated_accounts:
+  local-account:
+    balances:
+      USDT: "1000"
+    prices:
+      BTC/USDT: "50000"
+    max_order_notional: "600"
