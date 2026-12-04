@@ -150,6 +150,9 @@ paths:
         '200': {description: Success}
         '401': {description: Invalid admin token}
         '403': {description: Loopback access required}
+        '404': {description: Account not found}
+        '409': {description: Network change or active tasks}
+        '422': {description: Invalid account input}
         '503': {description: Storage or credential key unavailable}
   /api/v1/system/pause:
     post:
@@ -230,7 +233,7 @@ paths:
         '403': {description: Loopback access required}
   /api/v1/testnet-orders/{id}/cancel:
     post:
-      summary: Request cancellation of a testnet spot order
+      summary: Request cancellation of an open exchange test order
       parameters:
         - {in: path, name: id, required: true, schema: {type: integer, minimum: 1}, description: Testnet task ID}
       responses:
@@ -253,6 +256,11 @@ components:
         name: {type: string}
         exchange: {type: string, enum: [binance, bybit, okx]}
         environment: {type: string, enum: [testnet, live]}
+        network:
+          type: string
+          enum: [testnet, demo]
+          default: testnet
+          description: Use demo with exchange binance and environment testnet. The network is immutable for an existing account ID.
         enabled: {type: boolean}
         api_key: {type: string, format: password}
         api_secret: {type: string, format: password}

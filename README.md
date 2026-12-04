@@ -74,16 +74,22 @@ tar -xzf ccxt-linux-amd64.tar.gz
 ./ccxt-linux-amd64/market-probe
 ```
 
-三家交易所的配置及加密存储与本地模拟已经分开。交易所适配、测试网私有接口和实盘订单均未完成端到端验证。详见 [测试报告](TEST_REPORT.md) 与 [.ai 路线图](.ai/ROADMAP.md)。
+三家交易所的配置及加密存储与本地模拟已经分开。已验收的测试场景和剩余范围见 [测试报告](TEST_REPORT.md) 与 [.ai 路线图](.ai/ROADMAP.md)。
 
 ## 交易所测试网现货 Worker
 
 默认不开启远端 Worker。设置 `TG_OKX_SPOT_TESTNET_ACCOUNT` 可选定一个通过管理接口登记的账户，该账户必须启用且为 `exchange=okx`、`environment=testnet`，并使用 OKX Demo Trading 凭证。启动时也需提供独立的管理 Token 和已有的数据库主密钥。Binance Spot Testnet 和 Bybit Testnet 分别用 `TG_BINANCE_SPOT_TESTNET_ACCOUNT`、`TG_BYBIT_SPOT_TESTNET_ACCOUNT`，账户的交易所和测试环境必须匹配。为路由显式设置 `market: spot`、`symbols` 和正数的 `max_order_notional`。首轮支持现货买卖的市价单和限价单。
 
-任务在下单前写入提交意图。出现超时或重启时，只核对原 Client Order ID。仍有未确认的订单时，该账户暂停领取新任务，其他账户和本地模拟可继续。全局暂停期间仍核对已有订单。该 Worker 尚未使用交易所凭证实测。
+任务在下单前写入提交意图。出现超时或重启时，只核对原 Client Order ID。仍有未确认的订单时，该账户暂停领取新任务，其他账户和本地模拟可继续。全局暂停期间仍核对已有订单。
 
-用本地管理 Token 调用 `GET /api/v1/testnet-orders` 查看远端现货订单意图及核对状态。对未终结的订单，调用 `POST /api/v1/testnet-orders/{task_id}/cancel`。HTTP 202 表示撤单请求已落库。Worker 确认原单仍然挂单后尝试撤单，再查询原单终态。若撤单结果未确认，继续查看订单状态；请求已标记尝试时，Worker 会继续核对原单。
+用本地管理 Token 调用 `GET /api/v1/testnet-orders` 查看远端测试订单意图及核对状态。对未终结的订单，调用 `POST /api/v1/testnet-orders/{task_id}/cancel`。HTTP 202 表示撤单请求已落库。Worker 确认原单仍然挂单后尝试撤单，再查询原单终态。若撤单结果未确认，继续查看订单状态；请求已标记尝试时，Worker 会继续核对原单。
 
 ### Bybit Testnet USDT 永续
 
 用 `TG_BYBIT_PERPETUAL_TESTNET_ACCOUNT` 选择启用的 Bybit 测试网账户。当前支持统一账户的单向持仓。配置 `market: usdt_perpetual`、显式 `symbols` 映射、`max_order_notional`、正数 `max_position`、1–5 倍 `leverage`，以及可选的 `margin_mode`（默认 `cross`）。网关核对交易所已有的杠杆和保证金模式，遇到不匹配时拒绝执行。下单数量为基础币单位，发送前按市场的合约乘数及步长转换。平仓订单使用 ReduceOnly。切换保证金模式、改变杠杆和单信号反转当前不由这个 Worker 执行。
+
+### Binance Demo 现货与 USDT 永续
+
+在 Binance Demo 创建 API Key，通过本地管理接口登记两个不同 ID 的 Binance 账户。两个账户可以使用同一把 Demo Key，均设置 `environment: testnet` 和 `network: demo`。用 `TG_BINANCE_SPOT_DEMO_ACCOUNT` 选择现货账户，用 `TG_BINANCE_PERPETUAL_DEMO_ACCOUNT` 选择 USDT 永续账户。现货使用 `demo-api.binance.com`，永续使用 `demo-fapi.binance.com`。
+
+现货设置 `market: spot`，永续设置 `market: usdt_perpetual`。永续采用单向持仓，风控配置与上节一致。旧 Spot Testnet 账户继续使用 `network: testnet` 和 `TG_BINANCE_SPOT_TESTNET_ACCOUNT`。迁移时先核对旧账户的未终结订单，再将策略路由切换到新账户 ID。

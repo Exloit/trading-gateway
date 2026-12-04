@@ -97,7 +97,7 @@ OKX 带 instId 的 Python HTTP 请求返回 403，改用 curl 读取公开市场
 - Bybit 第一次市价卖出准备失败，未产生提交意图。将测试下单量降到可用余额和最小金额之间后成功成交。
 - 实际交易只使用 Binance Spot Testnet 和 Bybit Testnet。测试订单使用隔离的本地 SQLite 和有限测试金额，限价测试单均已取消。密钥与账户数据未进入仓库。
 
-### 完整项目仍待验收
+### 现货测试网验收后的剩余范围
 
 OKX 模拟盘需补齐凭证。三家交易所的 USDT 永续真实执行链路、远端部分成交和反转、实际资金环境联调、Docker 镜像及 macOS 运行验收尚未完成。Binance Spot Testnet 凭证仅验证了现货，期货联调需要对应环境的凭证。Bybit Testnet 的线性持仓只读查询已通过。
 
@@ -122,4 +122,18 @@ OKX 模拟盘需补齐凭证。三家交易所的 USDT 永续真实执行链路�
 
 按 [Binance USDⓈ-M 官方文档](https://developers.binance.com/en/docs/products/derivatives-trading-usds-futures/general-info#testnet-api-information) 在本机访问 `demo-fapi.binance.com`。时间、市场规则和盘口查询均为 HTTP 200，BTCUSDT 为交易中的 USDT 永续合约。已有 Binance Spot Testnet 密钥在期货模拟账户查询中返回 HTTP 401、错误码 -2015。私有接口及订单联调待 [Futures Demo 密钥](https://demo.binance.com/en/my/settings/api-management)，未执行下单。
 
-使用另行创建的 Binance Demo HMAC 密钥从本机进行只读签名验证。同一密钥查询 `demo-api.binance.com/api/v3/account` 和 `demo-fapi.binance.com/fapi/v3/account` 均返回 HTTP 200，现货账户返回 `canTrade=true`。期货 Demo 的单向持仓模式和 BTCUSDT 空仓查询也通过。当前网关的 Binance 现货测试入口仍走 Spot Testnet，切换到 Demo 前需显式接入并验收 Demo 路由。本次未改变原有配置或下单。
+使用另行创建的 Binance Demo HMAC 密钥从本机进行只读签名验证。同一密钥查询 `demo-api.binance.com/api/v3/account` 和 `demo-fapi.binance.com/fapi/v3/account` 均返回 HTTP 200，现货账户返回 `canTrade=true`。期货 Demo 的单向持仓模式和 BTCUSDT 空仓查询也通过。预检时网关的 Binance 现货测试入口仍走 Spot Testnet，当次只执行签名查询。
+
+## Binance Demo 现货及 USDT 永续验收
+
+日期 2026-12-04。标的为 BTCUSDT。Demo 使用本地独立 SQLite 和两个不同的网关账户 ID，共用同一把 Binance Demo HMAC 密钥。联调通过网关 Webhook、管理接口和独立签名查询核对。Binance Demo 现货与永续使用虚拟资金。参见 [Binance Demo Trading 官方说明](https://www.binance.com/en/support/faq/detail/9be58f73e5e14338809e3b705b9687dd)。
+
+- 现货市价买卖与限价买卖均取得实际 Demo 成交。挂单用管理接口撤销，重启后保留原交易所订单 ID。重复信号没有生成第二笔订单。订单终态由 Binance 独立签名查询确认。
+- 现货管理接口验证 Demo 账户的网络不可更改，且其他交易所和实盘环境无法使用 `network: demo`。
+- 旧 Binance Spot Testnet 签名只读回归通过，原验收账户交易所挂单为零。旧路由仍独立可用，后续同类现货验收可统一使用 Binance Demo。
+- 首轮 [GitHub Actions 47280145973](https://github.com/Exloit/trading-gateway/actions/runs/47280145973) 的永续限价开平与撤单通过。市价开仓被拒于下单准备，原因是 CCXT 的永续 24 小时行情无买一卖一。修复改用同一 Demo 主机的盘口报价。
+- 修复版使用 [GitHub Actions 47280849479](https://github.com/Exloit/trading-gateway/actions/runs/47280849479) 构建。本地校验内外层 SHA-256，运行七个业务测试程序、CCXT 适配器测试、六个公开市场探针、Binance 和 Bybit 旧现货签名回归及独立网关模拟冒烟。macOS ARM64 产物校验了二进制格式，联机验收在 Linux AMD64 进行。
+- 从旧版二进制创建的数据库升级时，原账户自动归入 `testnet`。旧现货与两个 Demo Worker 可在同一进程启动。同一账户 ID 绑定两个 Worker 被拒绝。账户列表只返回元数据。
+- 修复版永续在单向全仓模式完成市价开多、平多、开空和平空，平仓由交易所确认 ReduceOnly。限价开仓与 ReduceOnly 限价平仓分别完成成交和挂单撤销。全局暂停阻止新单提交，重启后仍核对原订单，暂停期间可撤单。
+- 永续拒绝杠杆不符、超过杠杆上限、保证金模式不符、金额超限、最大仓位超限、低于数量步长、超量平仓、方向不符、空仓平仓和单信号反转。拒绝场景均无提交意图。
+- 最后以独立签名查询确认 BTCUSDT 现货与永续零挂单，永续无仓位，测试前的 20 倍杠杆已恢复。实际撮合部分成交以及逐仓、双向和多资产模式未在本次验收中复现。

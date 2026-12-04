@@ -22,3 +22,5 @@
 - 增加测试网订单查询和持久化撤单。修复 Bybit 统一现货通过 Client Order ID 核对的路径，并完成两家测试网的真实现货订单验收。
 
 - 接入显式启用的 Bybit USDT 永续测试网 Worker。核对单向模式、保证金模式和杠杆，串行处理合约订单，并复用持久提交意图、核对与撤单流程。
+
+- 接入 Binance Demo 现货和 USDT 永续。账户的 `network` 将 Demo 与旧 Spot Testnet 隔离。永续市价风控通过 Demo 盘口获取买一与卖一。
