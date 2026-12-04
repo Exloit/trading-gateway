@@ -66,8 +66,12 @@ func New(venue string, perpetual bool, environment string, creds Credentials) (*
 			"builderFee":   false, "maxRetriesOnFailure": 0,
 		},
 	}
+	options := config["options"].(map[string]any)
 	if perpetual {
-		config["options"].(map[string]any)["defaultSubType"] = "linear"
+		options["defaultSubType"] = "linear"
+	}
+	if venue == "bybit" {
+		options["recvWindow"] = "5000"
 	}
 	if authenticated {
 		config["apiKey"], config["secret"], config["password"] = creds.Key, creds.Secret, creds.Passphrase

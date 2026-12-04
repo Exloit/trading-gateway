@@ -33,7 +33,7 @@ func TestSpotTestnetReadOnly(t *testing.T) {
 		code := regexp.MustCompile(`(?i)(?:retCode|code)"?\s*[:=]\s*"?-?[0-9]+`).FindString(raw)
 		path := regexp.MustCompile(`/(?:api/v3|fapi/v[23]|v5/(?:account|user))/[A-Za-z-]+`).FindString(raw)
 		var reason string
-		for _, candidate := range []string{"signature", "timestamp", "permission", "invalid api", "authentication", "sandbox", "interface conversion", "unsupported"} {
+		for _, candidate := range []string{"recv_window", "accounttype", "signature", "timestamp", "permission", "invalid api", "authentication", "sandbox", "interface conversion", "unsupported"} {
 			if strings.Contains(strings.ToLower(raw), candidate) {
 				reason = candidate
 				break
