@@ -4,7 +4,7 @@ TradingGateway 接收 TradingView 告警，用 SQLite 持久化写入告警与�
 
 ## 运行本地模拟
 
-以下示例使用已经构建好的 Linux AMD64 网关二进制 `dist/trading-gateway-linux-amd64`。
+从 GitHub Actions 下载 `gateway-binaries` 并解包。该产物包含 Linux AMD64 与 macOS ARM64 网关，以及 Linux AMD64 业务包测试程序。以下示例假设把 Linux 网关放在 `dist/trading-gateway-linux-amd64`。
 
 ```sh
 cp -n config.example.yaml config.yaml

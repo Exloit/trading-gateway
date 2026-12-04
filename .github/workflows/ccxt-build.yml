@@ -48,3 +48,28 @@ jobs:
             dist/ccxt-linux-amd64.tar.gz
             dist/ccxt-linux-amd64.tar.gz.sha256
           if-no-files-found: error
+      - name: Compile gateway and remaining test binaries
+        run: |
+          mkdir -p dist/gateway/bin dist/gateway/tests
+          go build -p 1 -buildvcs=false -trimpath -o dist/gateway/bin/trading-gateway-linux-amd64 ./cmd/gateway
+          GOOS=darwin GOARCH=arm64 go build -p 1 -buildvcs=false -trimpath -o dist/gateway/bin/trading-gateway-darwin-arm64 ./cmd/gateway
+          packages="$(go list -f '{{if or .TestGoFiles .XTestGoFiles}}{{.ImportPath}}{{end}}' ./cmd/... ./internal/...)"
+          while IFS= read -r package; do
+            if [[ -z "$package" || "$package" == trading-gateway/internal/exchange/ccxtadapter ]]; then
+              continue
+            fi
+            output="dist/gateway/tests/${package#trading-gateway/}.test"
+            mkdir -p "$(dirname "$output")"
+            go test -p 1 -c -buildvcs=false -trimpath -o "$output" "$package"
+          done <<< "$packages"
+          cd dist
+          tar -czf gateway-binaries.tar.gz gateway
+          sha256sum gateway-binaries.tar.gz > gateway-binaries.tar.gz.sha256
+      - name: Upload gateway and remaining test binaries
+        uses: actions/upload-artifact@v6
+        with:
+          name: gateway-binaries
+          path: |
+            dist/gateway-binaries.tar.gz
+            dist/gateway-binaries.tar.gz.sha256
+          if-no-files-found: error
