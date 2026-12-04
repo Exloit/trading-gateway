@@ -86,7 +86,7 @@ tar -xzf ccxt-linux-amd64.tar.gz
 
 ### Bybit Testnet USDT 永续
 
-用 `TG_BYBIT_PERPETUAL_TESTNET_ACCOUNT` 选择启用的 Bybit 测试网账户。当前支持统一账户的单向持仓。配置 `market: usdt_perpetual`、显式 `symbols` 映射、`max_order_notional`、正数 `max_position`、1–5 倍 `leverage`，以及可选的 `margin_mode`（默认 `cross`）。网关核对交易所已有的杠杆和保证金模式，遇到不匹配时拒绝执行。下单数量为基础币单位，发送前按市场的合约乘数及步长转换。平仓订单使用 ReduceOnly。Worker 使用交易所已有的保证金模式和杠杆。
+用 `TG_BYBIT_PERPETUAL_TESTNET_ACCOUNT` 选择启用的 Bybit 测试网账户。当前支持统一账户的单向持仓。配置 `market: usdt_perpetual`、显式 `symbols` 映射、`max_order_notional`、正数 `max_position`、与交易所一致的正整数 `leverage`，以及可选的 `margin_mode`（默认 `cross`）。网关核对交易所已有的杠杆和保证金模式，遇到不匹配时拒绝执行。下单数量为基础币单位，发送前按市场的合约乘数及步长转换。平仓订单使用 ReduceOnly。Worker 使用交易所已有的保证金模式和杠杆。
 
 ### Binance Demo 现货与 USDT 永续
 
@@ -135,6 +135,11 @@ Binance Demo 与 Bybit Testnet 的 USDT 永续接受 `reverse_short`（由多转
 
 使用 `TG_BINANCE_PERPETUAL_PM_LIVE_ACCOUNT` 配置专用账户 ID，并在本地管理接口创建 `exchange: binance`、`environment: live`、`portfolio_margin: true` 的账户。实盘总开关和其他实盘账户要求同上。选择普通 FAPI 或 PM PAPI 时使用各自独立的账户 ID。账户类型一旦登记不可更改。
 
-PM 账户使用 PAPI 查询持仓、可用保证金和订单，并提交订单或撤单。双向持仓账户的委托带有明确的 `LONG` 或 `SHORT`。同一标的同时持有多腿和空腿时，网关拒绝自动执行。单向模式的平仓使用 ReduceOnly。两种模式的反转都等待原仓成交且复核空仓。PM 仅使用全仓，路由杠杆须与交易所已设置的 1–5 倍一致。开仓时对账户级可用保证金和 USDT 资金同时校验。
+PM 账户使用 PAPI 查询持仓、可用保证金和订单，并提交订单或撤单。双向持仓账户的委托带有明确的 `LONG` 或 `SHORT`。同一标的同时持有多腿和空腿时，网关拒绝自动执行。单向模式的平仓使用 ReduceOnly。两种模式的反转都等待原仓成交且复核空仓。PM 仅使用全仓，路由杠杆须与交易所设置一致。开仓时对账户级可用保证金和 USDT 资金同时校验。
 
 [Binance Portfolio Margin API](https://developers.binance.com/zh-CN/docs/catalog/advanced-trading-derivatives-trading-portfolio-margin/api/rest-api/account)
+
+
+### 远端永续杠杆上限开关
+
+`TG_ENABLE_LEVERAGE_LIMIT=true` 为远端 USDT 永续启用网关的 5 倍杠杆上限。未设置或设为 `false` 时，上限关闭。网关仍要求路由里的正整数 `leverage` 与交易所当前杠杆一致，订单继续受金额、仓位和余额限制。开关在网关启动时读取。本地模拟仍由模拟账户的 `max_leverage` 控制。

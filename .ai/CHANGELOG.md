@@ -32,3 +32,5 @@
 - 增加 Binance、Bybit 现货及 USDT 永续实盘入口，默认关闭。实盘账户和订单查询/撤单与测试环境分开。
 
 - 增加 Binance Portfolio Margin USDT 永续 PAPI 入口，与标准合约入口隔离。双向账户使用显式仓位腿。
+
+- 远端永续 5 倍杠杆上限改为 `TG_ENABLE_LEVERAGE_LIMIT`，默认关闭。杠杆实际值核验继续执行。
