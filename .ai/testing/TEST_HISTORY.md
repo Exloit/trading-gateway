@@ -16,3 +16,4 @@
 - GitHub Actions 47336156074 产物通过飞书队列本地回归和部署健康检查。测试覆盖去重、错误重试及飞书不可达时独立受理 Webhook。
 - GitHub Actions 47337483956 产物通过飞书图表中文名回归和本地部署健康检查。
 - 已部署网关通过本机 curl、Bybit Testnet 现货买卖成交和飞书机器人回执的端到端验证。
+- GitHub Actions 47340931789 产物通过本地回归和部署后 Bybit Testnet、Binance Demo 永续百分比开仓与全平验收。飞书回执均确认。

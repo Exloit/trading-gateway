@@ -181,3 +181,7 @@ OKX 模拟盘需补齐凭证。三家交易所的 USDT 永续真实执行链路�
 ## 已部署网关的 Bybit Testnet 与飞书端到端验证
 
 用本机 curl 向系统服务发送 BTC/USDT 测试现货信号。市价买单和卖单均通过 Bybit Testnet 独立查询确认成交，两条告警分别取得飞书机器人成功回执。重发同一信号返回去重成功。测试结束时测试 BTC 数量回到原值的下单精度范围内，网关恢复暂停，实盘账户禁用。
+
+## Webhook 百分比下单和全平
+
+[GitHub Actions 47340931789](https://github.com/Exloit/trading-gateway/actions/runs/47340931789) 产物通过本地校验和业务及适配器回归。部署后通过本机 curl 对 Bybit Testnet 和 Binance Demo 永续发出百分比开仓告警，以小比例约束测试名义金额。Bybit 用 `quantity_percent: "100"` 全平，Binance 省略数量全平。每笔订单经交易所独立确认，重发去重，四条飞书通知均得到回执。两家最终空仓且无挂单，网关恢复暂停，实盘禁用。

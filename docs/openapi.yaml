@@ -39,6 +39,9 @@ paths:
                 action:
                   type: string
                   enum: [buy, sell, open_long, open_short, close_long, close_short, reverse_long, reverse_short, cancel]
+                quantity_percent:
+                  type: string
+                  description: Percentage from 0 exclusive to 100 inclusive. Omit quantity when using it.
                 order_type: {type: string, enum: [market, limit]}
                 reason: {type: string, enum: [entry_breakout, entry_breakdown, protective_stop, ma_exit]}
                 source_ticker: {type: string, description: TradingView chart exchange and ticker for display.}
