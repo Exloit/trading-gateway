@@ -59,8 +59,12 @@ func verifyRestart(t *testing.T, venueName string) {
 		t.Fatal(err)
 	}
 	now := time.Now()
-	if _, err := db.Exec(`INSERT INTO exchange_accounts(id,name,exchange,environment,enabled,encrypted_credentials)
- VALUES('demo','demo',?,'testnet',1,x'01')`, venueName); err != nil {
+	network := "testnet"
+	if venueName == "binance" {
+		network = "demo"
+	}
+	if _, err := db.Exec(`INSERT INTO exchange_accounts(id,name,exchange,environment,network,enabled,encrypted_credentials)
+ VALUES('demo','demo',?,'testnet',?,1,x'01')`, venueName, network); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.Exec(`INSERT INTO webhook_alerts(id,strategy_id,signal_id,payload,received_at_ms,expires_at_ms)
@@ -75,7 +79,13 @@ func verifyRestart(t *testing.T, venueName string) {
 	defer cancel()
 	venue := &venueStub{cancel: cancel}
 	factory := func([]byte) (Venue, error) { return venue, nil }
-	worker := New(db, "demo", venueName, factory)
+	newWorker := func(db *sql.DB) *Worker {
+		if network == "demo" {
+			return NewBinanceDemo(db, "demo", false, factory)
+		}
+		return New(db, "demo", venueName, factory)
+	}
+	worker := newWorker(db)
 	if err := worker.Tick(old); !errors.Is(err, context.Canceled) {
 		t.Fatalf("interrupted worker = %v", err)
 	}
@@ -87,7 +97,7 @@ func verifyRestart(t *testing.T, venueName string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	worker = New(db, "demo", venueName, factory)
+	worker = newWorker(db)
 	if err := worker.Tick(ctx); err != nil {
 		t.Fatal(err)
 	}

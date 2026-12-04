@@ -37,7 +37,7 @@ func ClaimTestnetSpot(ctx context.Context, db *sql.DB, now time.Time, ttl time.D
 	if accountID == "" {
 		return Lease{}, errors.New("account ID is required")
 	}
-	if venue != "okx" && venue != "binance" && venue != "bybit" {
+	if venue != "okx" && venue != "bybit" {
 		return Lease{}, errors.New("unsupported spot testnet exchange")
 	}
 	return claim(ctx, db, now, ttl, accountID, venue, "spot", "testnet")

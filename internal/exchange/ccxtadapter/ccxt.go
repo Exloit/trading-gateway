@@ -46,6 +46,9 @@ func New(venue string, perpetual bool, environment string, creds Credentials) (*
 	if environment != "public" && environment != "testnet" && (environment != "demo" || venue != "binance") {
 		return nil, errors.New("unsupported exchange environment")
 	}
+	if venue == "binance" && environment == "testnet" {
+		return nil, errors.New("Binance sandbox accounts require Demo Trading")
+	}
 	demo := environment == "demo"
 	authenticated := environment == "testnet" || demo
 	if authenticated && (creds.Key == "" || creds.Secret == "" || (venue == "okx" && creds.Passphrase == "")) {

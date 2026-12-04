@@ -12,10 +12,16 @@ func TestSpotTestnetReadOnly(t *testing.T) {
 	if venue == "" {
 		t.Skip("authenticated spot testnet validation is opt-in")
 	}
-	if venue != "binance" && venue != "bybit" {
-		t.Fatal("select Binance or Bybit spot testnet")
+	var environment string
+	switch venue {
+	case "binance":
+		environment = "demo"
+	case "bybit":
+		environment = "testnet"
+	default:
+		t.Fatal("select Binance Demo or Bybit Testnet")
 	}
-	adapter, err := New(venue, false, "testnet", Credentials{
+	adapter, err := New(venue, false, environment, Credentials{
 		Key: os.Getenv("TG_TEST_KEY"), Secret: os.Getenv("TG_TEST_SECRET"),
 	})
 	if err != nil {

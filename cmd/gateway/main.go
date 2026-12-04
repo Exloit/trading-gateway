@@ -86,7 +86,6 @@ func run(ctx context.Context, logger *slog.Logger, backup string) error {
 		demo            bool
 	}{
 		{"okx", "TG_OKX_SPOT_TESTNET_ACCOUNT", false, false},
-		{"binance", "TG_BINANCE_SPOT_TESTNET_ACCOUNT", false, false},
 		{"bybit", "TG_BYBIT_SPOT_TESTNET_ACCOUNT", false, false},
 		{"bybit", "TG_BYBIT_PERPETUAL_TESTNET_ACCOUNT", true, false},
 		{"binance", "TG_BINANCE_SPOT_DEMO_ACCOUNT", false, true},
