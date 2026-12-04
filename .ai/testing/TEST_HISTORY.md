@@ -2,3 +2,5 @@
 
 - 2026-12-04，首次开发。实际执行命令、环境和结果详见 [TEST_REPORT.md](../../TEST_REPORT.md)。
 - 2026-12-04，Webhook、本地模拟和提交意图。测试范围、覆盖率和二进制构建结果详见 [TEST_REPORT.md](../../TEST_REPORT.md)。
+- GitHub Actions 运行 47255467891 的产物在本地校验通过，适配参数 2 项及公开市场 6 项通过，详见 TEST_REPORT.md。
+- GitHub Actions 运行 47257143424，下载后 SHA-256 及 16 项网关用例通过。真实进程模拟冒烟通过，参见 TEST_REPORT.md。

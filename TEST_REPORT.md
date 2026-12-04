@@ -61,3 +61,14 @@ OKX 带 instId 的 Python HTTP 请求返回 403，改用 curl 读取公开市场
 - [首次云端构建](https://github.com/Exloit/trading-gateway/actions/runs/47252278750) 成功完成 Linux AMD64 的 CCXT 探针和适配器测试程序构建。适配器测试通过，构建压缩包已下载。
 - [打包产物复验](https://github.com/Exloit/trading-gateway/actions/runs/47254935092) 通过压缩包 SHA-256 校验及现货市价买单、永续 ReduceOnly 参数测试。OKX 的现货和 USDT 永续公开市场已通过 SDK 探针验证。Binance 现货和永续返回 HTTP 451，Bybit 返回地区访问限制。总体探针失败，该次运行仍有四个市场未验证。
 - 用户随后明确了后续流程。GitHub Actions 负责构建，下载产物后在本地检查校验和、运行测试及联网探针。
+
+## 下载产物后的本地验收
+
+使用 [GitHub Actions 运行 47255467891](https://github.com/Exloit/trading-gateway/actions/runs/47255467891) 生成的 Linux AMD64 产物。本地校验外层 ZIP 的 GitHub SHA-256 和内层 tar.gz 的校验文件，均通过。执行下载的 `ccxtadapter.test -test.v`，市价买单报价币金额和永续 ReduceOnly 张数参数两项通过。执行下载的 `market-probe`，Binance、Bybit、OKX 各自的 BTC/USDT 现货和 USDT 永续市场元数据均通过，进程退出码为 0。验收未执行本地编译、私有 API 或下单。
+
+## 云端网关产物和 OKX 模拟盘 Worker
+
+- [基线产物](https://github.com/Exloit/trading-gateway/actions/runs/47256082948) 下载后通过校验、本地测试及临时数据库进程冒烟。
+- [Worker 版本](https://github.com/Exloit/trading-gateway/actions/runs/47257143424) 在 GitHub Actions 编译下载后通过内外层 SHA-256 校验，本地网关测试程序内 16 项测试通过。
+- 模拟交易所接收一次订单后模拟超时和关闭。重新打开 SQLite、重建 Worker 后，以原 Client Order ID 完成一次只读核对，提交次数仍为一次。另验证未显式映射的交易对被拒绝。
+- 新版 Linux 二进制在默认配置及指定禁用的模拟盘账户配置下均通过实际进程冒烟。测试覆盖模拟成交、余额、去重、凭证加密及暂停恢复。未连接任何交易所私有接口或发出订单。
