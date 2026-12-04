@@ -2,6 +2,8 @@
 
 TradingGateway 接收 TradingView 告警，用 SQLite 持久化写入告警与每个路由的执行任务。当前网关可以本地模拟 USDT 现货市价单、限价单和撤单，也支持配置后的 USDT 永续市价开仓、平仓与反转，提供查询、暂停、恢复和加密保存交易所账户凭证的本地管理接口。
 
+完整的功能、配置和验收步骤见 [用户手册](docs/wiki/Home.md)。
+
 ## 运行本地模拟
 
 从 GitHub Actions 下载 `gateway-binaries` 并解包。该产物包含 Linux AMD64 与 macOS ARM64 网关，以及 Linux AMD64 业务包测试程序。以下示例假设把 Linux 网关放在 `dist/trading-gateway-linux-amd64`。
@@ -30,7 +32,7 @@ curl -fsS -H "Authorization: Bearer $TG_ADMIN_TOKEN" http://127.0.0.1:8080/api/v
 ```json
 {
   "secret": "在 TradingView 中填写该策略的独立密钥",
-  "signal_id": "btc-spot-{{strategy.order.id}}-{{timenow}}",
+  "signal_id": "btc-spot-example-001",
   "timestamp": "{{timenow}}",
   "symbol": "BTC/USDT",
   "action": "buy",
@@ -39,7 +41,7 @@ curl -fsS -H "Authorization: Bearer $TG_ADMIN_TOKEN" http://127.0.0.1:8080/api/v
 }
 ```
 
-每次不同的交易决策必须在同一策略下使用不同的 `signal_id`。同一决策的重试必须重用原 ID。如果同一 ID 在同一秒内可能对应多笔决策，策略需要再加一个稳定、可区分决策的标识；TradingView 策略订单 ID 可重复使用。成功写入返回 HTTP 202，已接收的重复请求返回 200。限价单提供正数字符串 `price`。撤单使用 `action=cancel`，以 `order_id` 指定同一模拟账户的 Client Order ID，不带数量或订单类型。永续模拟使用 `market=usdt_perpetual` 的路由、`contracts` 合约乘数与张数步长、`max_leverage` 和带结算币的交易对，如 `BTC/USDT:USDT`。本地永续成交数量单位为张，持仓数量单位为基础币。
+上面的固定 ID 仅用于单次测试。每次不同的交易决策必须在同一策略下使用不同的 `signal_id`。同一决策的重试必须重用原 ID。如果同一 ID 在同一秒内可能对应多笔决策，策略需要再加一个稳定、可区分决策的标识；TradingView 策略订单 ID 可重复使用。成功写入返回 HTTP 202，已接收的重复请求返回 200。限价单提供正数字符串 `price`。撤单使用 `action=cancel`，以 `order_id` 指定同一模拟账户的 Client Order ID，不带数量或订单类型。永续模拟使用 `market=usdt_perpetual` 的路由、`contracts` 合约乘数与张数步长、`max_leverage` 和带结算币的交易对，如 `BTC/USDT:USDT`。本地永续成交数量单位为张，持仓数量单位为基础币。
 
 模拟路由可配置 `symbols` 映射白名单、`quantity_mode`、`quantity_value`、`max_order_notional` 和 `max_position`。默认读取 TradingView 数量。报价和成交金额使用 Decimal。模拟报价是配置值，不反映实时市场；模拟手续费为零。
 

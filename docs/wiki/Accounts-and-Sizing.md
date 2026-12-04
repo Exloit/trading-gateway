@@ -1,0 +1,21 @@
+# 账户、路由和数量
+
+策略绑定决定订单去向。正常交易为策略配置唯一账户，默认选 Bybit。测试和实盘使用不同账户 ID、策略 ID 和 Webhook Secret。已登记账户的交易所、环境、网络与 Portfolio Margin 类型不可原地切换。
+
+| 环境 | 账户字段 | Worker 环境变量 |
+| --- | --- | --- |
+| Bybit Testnet | `exchange=bybit`、`environment=testnet` | `TG_BYBIT_SPOT_TESTNET_ACCOUNT` 或 `TG_BYBIT_PERPETUAL_TESTNET_ACCOUNT` |
+| Binance Demo | `exchange=binance`、`environment=testnet`、`network=demo` | `TG_BINANCE_SPOT_DEMO_ACCOUNT` 或 `TG_BINANCE_PERPETUAL_DEMO_ACCOUNT` |
+| Bybit 实盘 | `exchange=bybit`、`environment=live` | `TG_BYBIT_SPOT_LIVE_ACCOUNT` 或 `TG_BYBIT_PERPETUAL_LIVE_ACCOUNT` |
+| Binance 实盘 | `exchange=binance`、`environment=live` | `TG_BINANCE_SPOT_LIVE_ACCOUNT` 或 `TG_BINANCE_PERPETUAL_LIVE_ACCOUNT` |
+| Binance PM 永续实盘 | Binance 实盘字段加 `portfolio_margin=true` | `TG_BINANCE_PERPETUAL_PM_LIVE_ACCOUNT` |
+
+实盘启动须显式设置 `TG_ENABLE_LIVE_TRADING=true`，为对应 Worker 指定账户 ID，并启用该实盘账户。账户凭证通过本地管理接口录入。
+
+## 数量与平仓
+
+- 默认模式 `signal_quantity` 读取 Webhook 的 `quantity` 或 `quantity_percent`。也可以在路由里固定基础币数量、名义金额、保证金、可用余额百分比或目标仓位。
+- 现货买入百分比按可用计价币计算，现货卖出按可用基础币余额计算。永续开仓百分比按可用保证金及杠杆计算。
+- 永续平仓省略两种数量字段时，由信号数量模式或余额百分比开仓路由读取交易所当前仓位并全平。传 `quantity_percent: "50"` 可按当前仓位平掉一半。反转先全平并确认空仓，然后才处理反向开仓。
+- 实际杠杆在交易所设置，路由 `leverage` 填相同值。可用 `TG_ENABLE_LEVERAGE_LIMIT=true` 启用额外的 5 倍上限，默认为关闭。
+- 远端策略须显式配置交易对映射和单笔最大名义金额。永续还须配置最大仓位。百分比按交易所步长向下取整。即使设置 100%，超额或余额不足也会拒单。

@@ -1,0 +1,22 @@
+# 部署、管理和排错
+
+Linux 可用 systemd 运行 GitHub Actions 产物，使用服务用户和持久化 SQLite。首次启动会创建数据库。可用 `TG_CONFIG`、`TG_LISTEN`、`TG_DATABASE` 指定配置、监听地址和数据路径。默认监听回环地址。公网 HTTPS 代理只暴露 Webhook 路径。更多配置示例见仓库 README。 [部署说明](https://github.com/Exloit/trading-gateway#本地管理与-https)
+
+本地管理接口需要 `Authorization: Bearer <Admin Token>`。用 `TG_ADMIN_TOKEN` 注入 Token，账户保存还需要由 32 字节随机值生成的 Base64 `TG_MASTER_KEY`。备份或重启时继续使用原来的主密钥。策略配置在首次启动时写入 SQLite，后续通过管理接口更新。 [OpenAPI](https://github.com/Exloit/trading-gateway/blob/main/docs/openapi.yaml)
+
+| 操作 | 接口 |
+| --- | --- |
+| 健康检查 | `GET /health` |
+| 告警和任务 | `GET /api/v1/alerts`、`GET /api/v1/tasks` |
+| 测试环境与实盘订单 | `GET /api/v1/testnet-orders`、`GET /api/v1/live-orders` |
+| 请求撤单 | 对应订单路径下的 `POST /{task_id}/cancel` |
+| 停止领取新任务或恢复 | `POST /api/v1/system/pause`、`POST /api/v1/system/resume` |
+
+## 飞书与排错
+
+通过部署环境配置 `TG_FEISHU_WEBHOOK_URL`。新告警落库后会排队异步通知。浏览交易所订单或网关状态确认成交。可选的 `TG_FEISHU_SYMBOL_NAMES` 用于将图表代码映射为飞书展示名。
+
+- 告警已接收但未下单时，检查任务状态、暂停状态、账户和交易对映射。永续另外核对持仓模式、杠杆、保证金与路由上限。
+- 交易所响应不确定时，网关会按原 Client Order ID 对账。查询现有订单和任务，等状态确认后再决定是否发送新信号。
+- 飞书网络或业务错误会触发限次重试。可在网关日志检查通知失败记录，并核对机器人的安全配置。
+- 备份可运行 `trading-gateway -backup /path/new-backup.db`。备份目标必须不存在。
