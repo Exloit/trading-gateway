@@ -81,3 +81,14 @@ func TestBybitOneWayPositionAndHedgedRejection(t *testing.T) {
 		t.Fatal("missing position mode accepted")
 	}
 }
+
+func TestBinanceDemoModeSelectsIsolatedHosts(t *testing.T) {
+	for _, perpetual := range []bool{false, true} {
+		if _, err := New("binance", perpetual, "demo", Credentials{Key: "fixture", Secret: "fixture"}); err != nil {
+			t.Fatalf("perpetual=%v: %v", perpetual, err)
+		}
+	}
+	if _, err := New("bybit", false, "demo", Credentials{Key: "fixture", Secret: "fixture"}); err == nil {
+		t.Fatal("Binance demo environment accepted for another exchange")
+	}
+}

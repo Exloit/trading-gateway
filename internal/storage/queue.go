@@ -23,14 +23,14 @@ type Lease struct {
 }
 
 func Claim(ctx context.Context, db *sql.DB, now time.Time, ttl time.Duration) (Lease, error) {
-	return claim(ctx, db, now, ttl, "", "", "")
+	return claim(ctx, db, now, ttl, "", "", "", "")
 }
 
 func ClaimAccount(ctx context.Context, db *sql.DB, now time.Time, ttl time.Duration, accountID string) (Lease, error) {
 	if accountID == "" {
 		return Lease{}, errors.New("account ID is required")
 	}
-	return claim(ctx, db, now, ttl, accountID, "", "")
+	return claim(ctx, db, now, ttl, accountID, "", "", "")
 }
 
 func ClaimTestnetSpot(ctx context.Context, db *sql.DB, now time.Time, ttl time.Duration, accountID, venue string) (Lease, error) {
@@ -40,17 +40,24 @@ func ClaimTestnetSpot(ctx context.Context, db *sql.DB, now time.Time, ttl time.D
 	if venue != "okx" && venue != "binance" && venue != "bybit" {
 		return Lease{}, errors.New("unsupported spot testnet exchange")
 	}
-	return claim(ctx, db, now, ttl, accountID, venue, "spot")
+	return claim(ctx, db, now, ttl, accountID, venue, "spot", "testnet")
 }
 
 func ClaimBybitTestnetPerpetual(ctx context.Context, db *sql.DB, now time.Time, ttl time.Duration, accountID string) (Lease, error) {
 	if accountID == "" {
 		return Lease{}, errors.New("account ID is required")
 	}
-	return claim(ctx, db, now, ttl, accountID, "bybit", "usdt_perpetual")
+	return claim(ctx, db, now, ttl, accountID, "bybit", "usdt_perpetual", "testnet")
 }
 
-func claim(ctx context.Context, db *sql.DB, now time.Time, ttl time.Duration, accountID, testnetVenue, testnetMarket string) (Lease, error) {
+func ClaimBinanceDemo(ctx context.Context, db *sql.DB, now time.Time, ttl time.Duration, accountID, market string) (Lease, error) {
+	if accountID == "" || (market != "spot" && market != "usdt_perpetual") {
+		return Lease{}, errors.New("invalid Binance demo account or market")
+	}
+	return claim(ctx, db, now, ttl, accountID, "binance", market, "demo")
+}
+
+func claim(ctx context.Context, db *sql.DB, now time.Time, ttl time.Duration, accountID, testnetVenue, testnetMarket, network string) (Lease, error) {
 	if ttl < time.Millisecond {
 		return Lease{}, fmt.Errorf("task lease duration must be positive")
 	}
@@ -79,7 +86,7 @@ func claim(ctx context.Context, db *sql.DB, now time.Time, ttl time.Duration, ac
       AND (? = '' OR candidate.account_id = ?)
       AND (? = '' OR (
         candidate.market = ?
-        AND EXISTS (SELECT 1 FROM exchange_accounts a WHERE a.id = candidate.account_id AND a.enabled = 1 AND a.exchange = ? AND a.environment = 'testnet')
+        AND EXISTS (SELECT 1 FROM exchange_accounts a WHERE a.id = candidate.account_id AND a.enabled = 1 AND a.exchange = ? AND a.environment = 'testnet' AND a.network = ?)
         AND NOT EXISTS (
           SELECT 1 FROM execution_tasks active
           WHERE active.account_id = candidate.account_id AND active.id <> candidate.id
@@ -89,7 +96,7 @@ func claim(ctx context.Context, db *sql.DB, now time.Time, ttl time.Duration, ac
       AND NOT EXISTS (SELECT 1 FROM settings WHERE key = 'paused' AND value = 'true')
     ORDER BY id LIMIT 1)
    RETURNING id, alert_id, binding_id, account_id, market, lease_token`,
-		token, now.Add(ttl).UnixMilli(), millis, accountID, accountID, testnetVenue, testnetMarket, testnetVenue, millis).Scan(&lease.ID, &lease.AlertID, &lease.BindingID, &lease.AccountID, &lease.Market, &lease.Token)
+		token, now.Add(ttl).UnixMilli(), millis, accountID, accountID, testnetVenue, testnetMarket, testnetVenue, network, millis).Scan(&lease.ID, &lease.AlertID, &lease.BindingID, &lease.AccountID, &lease.Market, &lease.Token)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return Lease{}, err
 	}

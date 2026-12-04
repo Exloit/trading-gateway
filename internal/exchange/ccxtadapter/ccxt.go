@@ -37,15 +37,17 @@ type Adapter struct {
 	venue         string
 	perpetual     bool
 	authenticated bool
+	demo          bool
 	mu            sync.Mutex
 	markets       map[string]ccxt.MarketInterface
 }
 
 func New(venue string, perpetual bool, environment string, creds Credentials) (*Adapter, error) {
-	if environment != "public" && environment != "testnet" {
+	if environment != "public" && environment != "testnet" && (environment != "demo" || venue != "binance") {
 		return nil, errors.New("unsupported exchange environment")
 	}
-	authenticated := environment == "testnet"
+	demo := environment == "demo"
+	authenticated := environment == "testnet" || demo
 	if authenticated && (creds.Key == "" || creds.Secret == "" || (venue == "okx" && creds.Passphrase == "")) {
 		return nil, errors.New("missing exchange credentials")
 	}
@@ -93,19 +95,31 @@ func New(venue string, perpetual bool, environment string, creds Credentials) (*
 		return nil, errors.New("unsupported exchange")
 	}
 	if authenticated {
-		if err := sandbox(client); err != nil {
+		if err := sandbox(client, demo); err != nil {
 			return nil, err
 		}
 	}
-	return &Adapter{client: client, venue: venue, perpetual: perpetual, authenticated: authenticated}, nil
+	return &Adapter{client: client, venue: venue, perpetual: perpetual, authenticated: authenticated, demo: demo}, nil
 }
 
-func sandbox(client sdk) (err error) {
+func sandbox(client sdk, demo bool) (err error) {
 	defer func() {
 		if recover() != nil {
 			err = errors.New("could not enable exchange sandbox")
 		}
 	}()
+	if demo {
+		switch venue := client.(type) {
+		case *ccxt.Binance:
+			venue.EnableDemoTrading(true)
+			return validateBinanceDemoURLs(venue.Urls, false)
+		case *ccxt.Binanceusdm:
+			venue.EnableDemoTrading(true)
+			return validateBinanceDemoURLs(venue.Urls, true)
+		default:
+			return errors.New("unsupported Binance demo client")
+		}
+	}
 	client.SetSandboxMode(true)
 	return nil
 }
@@ -170,6 +184,9 @@ func (a *Adapter) GetBalance(asset string) (decimal.Decimal, error) {
 func (a *Adapter) GetPosition(symbol string) (exchange.Position, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if client, ok := a.client.(*ccxt.Binanceusdm); ok && a.demo {
+		return a.binanceDemoPosition(client, symbol)
+	}
 	if client, ok := a.client.(*ccxt.Bybit); ok && a.authenticated && a.perpetual {
 		return a.bybitLinearPosition(client, symbol)
 	}

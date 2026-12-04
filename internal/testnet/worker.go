@@ -26,6 +26,7 @@ type Worker struct {
 	accountID string
 	exchange  string
 	market    string
+	network   string
 	connect   func([]byte) (Venue, error)
 	encrypted []byte
 	venue     Venue
@@ -33,7 +34,7 @@ type Worker struct {
 
 // New creates a worker for one explicitly configured testnet spot account. Tick is called serially.
 func New(db *sql.DB, accountID, exchange string, connect func([]byte) (Venue, error)) *Worker {
-	return &Worker{db: db, accountID: accountID, exchange: exchange, market: "spot", connect: connect}
+	return &Worker{db: db, accountID: accountID, exchange: exchange, market: "spot", network: "testnet", connect: connect}
 }
 
 func NewBybitPerpetual(db *sql.DB, accountID string, connect func([]byte) (Venue, error)) *Worker {
@@ -42,10 +43,19 @@ func NewBybitPerpetual(db *sql.DB, accountID string, connect func([]byte) (Venue
 	return w
 }
 
+func NewBinanceDemo(db *sql.DB, accountID string, perpetual bool, connect func([]byte) (Venue, error)) *Worker {
+	w := New(db, accountID, "binance", connect)
+	w.network = "demo"
+	if perpetual {
+		w.market = "usdt_perpetual"
+	}
+	return w
+}
+
 func (w *Worker) client(ctx context.Context) (Venue, error) {
 	var ciphertext []byte
 	err := w.db.QueryRowContext(ctx, `SELECT encrypted_credentials FROM exchange_accounts
-  WHERE id=? AND exchange=? AND environment='testnet' AND enabled=1`, w.accountID, w.exchange).Scan(&ciphertext)
+  WHERE id=? AND exchange=? AND environment='testnet' AND enabled=1 AND network=?`, w.accountID, w.exchange, w.network).Scan(&ciphertext)
 	if err != nil {
 		return nil, err
 	}
@@ -83,7 +93,9 @@ func (w *Worker) Tick(ctx context.Context) error {
 	}
 
 	var lease storage.Lease
-	if w.market == "usdt_perpetual" {
+	if w.network == "demo" {
+		lease, err = storage.ClaimBinanceDemo(ctx, w.db, time.Now(), time.Minute, w.accountID, w.market)
+	} else if w.market == "usdt_perpetual" {
 		lease, err = storage.ClaimBybitTestnetPerpetual(ctx, w.db, time.Now(), time.Minute, w.accountID)
 	} else {
 		lease, err = storage.ClaimTestnetSpot(ctx, w.db, time.Now(), time.Minute, w.accountID, w.exchange)

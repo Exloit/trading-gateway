@@ -117,3 +117,9 @@ OKX 模拟盘需补齐凭证。三家交易所的 USDT 永续真实执行链路�
 合约测试只使用 Bybit Testnet。杠杆修改是联调夹具的测试网操作，Worker 本身核对已配置的杠杆。逐仓、双向与组合保证金未更改账户模式进行现场测试。现有远端 Worker 不支持单信号反转。
 
 [补测构建 47277191519](https://github.com/Exloit/trading-gateway/actions/runs/47277191519) 的网关压缩包通过内外校验，下载后的全部业务测试通过。其中未成交和部分成交两种撤单超时模拟均只发出一次撤单，随后以查询确认取消并保留成交数量。部分成交未在实际测试网撮合中复现。新增永续逻辑之后也复跑本地网关模拟和 Binance、Bybit 现货签名只读回归，均通过。
+
+## Binance USDⓈ-M 永续模拟环境预检
+
+按 [Binance USDⓈ-M 官方文档](https://developers.binance.com/en/docs/products/derivatives-trading-usds-futures/general-info#testnet-api-information) 在本机访问 `demo-fapi.binance.com`。时间、市场规则和盘口查询均为 HTTP 200，BTCUSDT 为交易中的 USDT 永续合约。已有 Binance Spot Testnet 密钥在期货模拟账户查询中返回 HTTP 401、错误码 -2015。私有接口及订单联调待 [Futures Demo 密钥](https://demo.binance.com/en/my/settings/api-management)，未执行下单。
+
+使用另行创建的 Binance Demo HMAC 密钥从本机进行只读签名验证。同一密钥查询 `demo-api.binance.com/api/v3/account` 和 `demo-fapi.binance.com/fapi/v3/account` 均返回 HTTP 200，现货账户返回 `canTrade=true`。期货 Demo 的单向持仓模式和 BTCUSDT 空仓查询也通过。当前网关的 Binance 现货测试入口仍走 Spot Testnet，切换到 Demo 前需显式接入并验收 Demo 路由。本次未改变原有配置或下单。

@@ -83,11 +83,14 @@ func run(ctx context.Context, logger *slog.Logger, backup string) error {
 	for _, entry := range []struct {
 		venue, variable string
 		perpetual       bool
+		demo            bool
 	}{
-		{"okx", "TG_OKX_SPOT_TESTNET_ACCOUNT", false},
-		{"binance", "TG_BINANCE_SPOT_TESTNET_ACCOUNT", false},
-		{"bybit", "TG_BYBIT_SPOT_TESTNET_ACCOUNT", false},
-		{"bybit", "TG_BYBIT_PERPETUAL_TESTNET_ACCOUNT", true},
+		{"okx", "TG_OKX_SPOT_TESTNET_ACCOUNT", false, false},
+		{"binance", "TG_BINANCE_SPOT_TESTNET_ACCOUNT", false, false},
+		{"bybit", "TG_BYBIT_SPOT_TESTNET_ACCOUNT", false, false},
+		{"bybit", "TG_BYBIT_PERPETUAL_TESTNET_ACCOUNT", true, false},
+		{"binance", "TG_BINANCE_SPOT_DEMO_ACCOUNT", false, true},
+		{"binance", "TG_BINANCE_PERPETUAL_DEMO_ACCOUNT", true, true},
 	} {
 		account := os.Getenv(entry.variable)
 		if account == "" {
@@ -117,7 +120,11 @@ func run(ctx context.Context, logger *slog.Logger, backup string) error {
 			if err := json.Unmarshal(cleartext, &credentials); err != nil {
 				return nil, errors.New("invalid stored demo credentials")
 			}
-			venue, err := ccxtadapter.New(entry.venue, entry.perpetual, "testnet", ccxtadapter.Credentials{Key: credentials.Key, Secret: credentials.Secret, Passphrase: credentials.Passphrase})
+			environment := "testnet"
+			if entry.demo {
+				environment = "demo"
+			}
+			venue, err := ccxtadapter.New(entry.venue, entry.perpetual, environment, ccxtadapter.Credentials{Key: credentials.Key, Secret: credentials.Secret, Passphrase: credentials.Passphrase})
 			if err != nil {
 				return nil, err
 			}
@@ -126,7 +133,9 @@ func run(ctx context.Context, logger *slog.Logger, backup string) error {
 			}
 			return venue, nil
 		}
-		if entry.perpetual {
+		if entry.demo {
+			demoWorkers = append(demoWorkers, testnet.NewBinanceDemo(db, account, entry.perpetual, connect))
+		} else if entry.perpetual {
 			demoWorkers = append(demoWorkers, testnet.NewBybitPerpetual(db, account, connect))
 		} else {
 			demoWorkers = append(demoWorkers, testnet.New(db, account, entry.venue, connect))
