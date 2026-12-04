@@ -153,3 +153,11 @@ OKX 模拟盘需补齐凭证。三家交易所的 USDT 永续真实执行链路�
 [GitHub Actions 47286051215](https://github.com/Exloit/trading-gateway/actions/runs/47286051215) 的两个构建包通过内外层 SHA-256。Linux 本地运行七个业务测试程序、CCXT 适配器测试和六个公开市场探针，结果通过。验证四种实盘适配器选中生产端点，实盘任务只由匹配的交易所、市场和账户 Worker 领取。
 
 本地进程使用临时 SQLite 和假凭证。验证默认关闭、无总开关时给出启动错误、总开关与账户选定缺一不可、账户环境不可原地改动，以及实盘和测试订单管理隔离。测试未发送生产签名请求或真实订单。
+
+## Binance Portfolio Margin USDT 永续
+
+[GitHub Actions 47318291846](https://github.com/Exloit/trading-gateway/actions/runs/47318291846) 的适配器压缩包在本机通过内外 SHA-256。模拟 PAPI 服务器核对下单、按 Client Order ID 查询及按交易所 ID 撤单。双向持仓平仓参数指向明确的仓位腿，单向平仓携带 ReduceOnly，同时有多空仓位时阻止自动下单。
+
+使用本地生产凭证通过同一适配器执行真实 PAPI 只读检查，确认 BTCUSDT 双向持仓模式、保证金和杠杆字段可查询，可用保证金查询成功。直接签名查询返回零挂单，查询不存在的 Client Order ID 返回 Binance 的 -2013。目标账户 BTCUSDT 杠杆为 20 倍，超过网关现有 5 倍上限。本轮不修改账户参数，不提交真实订单。
+
+网关压缩包亦通过内外 SHA-256，下载到本机运行七个业务测试程序通过。离线进程验证实盘开关、普通和 PM 账户类型匹配、账户类型不可覆写，以及测试与实盘订单隔离。

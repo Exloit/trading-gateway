@@ -30,3 +30,5 @@
 - Binance Demo 与 Bybit Testnet 永续支持市价单信号反转。平仓与开仓分别持久化，只有确认全量平仓并重新核对空仓后才提交开仓。
 
 - 增加 Binance、Bybit 现货及 USDT 永续实盘入口，默认关闭。实盘账户和订单查询/撤单与测试环境分开。
+
+- 增加 Binance Portfolio Margin USDT 永续 PAPI 入口，与标准合约入口隔离。双向账户使用显式仓位腿。

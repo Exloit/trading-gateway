@@ -130,3 +130,11 @@ Binance Demo 与 Bybit Testnet 的 USDT 永续接受 `reverse_short`（由多转
 实盘用 `GET /api/v1/live-orders` 查询订单状态，用 `POST /api/v1/live-orders/{id}/cancel` 记录撤单请求。暂停使用现有 `POST /api/v1/system/pause`，暂停期间仍核对原订单。实盘端点使用 Binance 全球站和 Bybit 全球站的 API。参考 [Binance 现货接口说明](https://developers.binance.com/docs/binance-spot-api-docs/rest-api/general-api-information) 与 [Bybit V5 接口说明](https://bybit-exchange.github.io/docs/v5/guide)。
 
 现有验收覆盖本地开关、账户隔离、订单接口与公开端点配置。实盘账户鉴权与真实资金订单尚待验证。
+
+### Binance Portfolio Margin 的 USDT 永续
+
+使用 `TG_BINANCE_PERPETUAL_PM_LIVE_ACCOUNT` 配置专用账户 ID，并在本地管理接口创建 `exchange: binance`、`environment: live`、`portfolio_margin: true` 的账户。实盘总开关和其他实盘账户要求同上。选择普通 FAPI 或 PM PAPI 时使用各自独立的账户 ID。账户类型一旦登记不可更改。
+
+PM 账户使用 PAPI 查询持仓、可用保证金和订单，并提交订单或撤单。双向持仓账户的委托带有明确的 `LONG` 或 `SHORT`。同一标的同时持有多腿和空腿时，网关拒绝自动执行。单向模式的平仓使用 ReduceOnly。两种模式的反转都等待原仓成交且复核空仓。PM 仅使用全仓，路由杠杆须与交易所已设置的 1–5 倍一致。开仓时对账户级可用保证金和 USDT 资金同时校验。
+
+[Binance Portfolio Margin API](https://developers.binance.com/zh-CN/docs/catalog/advanced-trading-derivatives-trading-portfolio-margin/api/rest-api/account)

@@ -281,6 +281,10 @@ components:
           enum: [testnet, demo]
           default: testnet
           description: Sandbox selector. Use demo with exchange binance and environment testnet. Omit for live accounts.
+        portfolio_margin:
+          type: boolean
+          default: false
+          description: Use for a Binance live Portfolio Margin worker. This setting is immutable for an existing account.
         enabled:
           type: boolean
           description: An enabled live account must be selected by an explicitly enabled Binance or Bybit live worker.

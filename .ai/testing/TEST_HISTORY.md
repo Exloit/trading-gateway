@@ -11,3 +11,4 @@
 - GitHub Actions 47282643820 构建的退役版本通过本地业务回归、公开市场探针、Binance Demo 与 Bybit Testnet 签名查询，以及旧开关退役检查。
 - GitHub Actions 47284568821 产物通过本地回归及 Binance Demo 和 Bybit Testnet 远端市价反转验收。两家均完成多转空、空转多及收尾清仓。
 - GitHub Actions 47286051215 产物通过实盘入口本地隔离回归和公开市场探针。使用本地假凭证，尚无生产私有接口验收。
+- GitHub Actions 47318291846 产物通过本地网关和适配器回归、PAPI 模拟订单接口和生产只读预检。真实资金订单尚未提交。
