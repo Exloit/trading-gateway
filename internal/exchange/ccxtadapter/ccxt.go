@@ -155,12 +155,16 @@ func (a *Adapter) GetTicker(symbol string) (decimal.Decimal, decimal.Decimal, er
 func (a *Adapter) GetBalance(asset string) (decimal.Decimal, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	var params []any
-	if a.venue == "bybit" && a.authenticated && !a.perpetual {
-		// This testnet spot profile uses a Unified Trading Account.
-		params = append(params, map[string]any{"accountType": "UNIFIED"})
+	if client, ok := a.client.(*ccxt.Bybit); ok && a.authenticated && !a.perpetual {
+		// Query the unified wallet directly. This avoids the SDK's spot account discovery path.
+		response := <-client.PrivateGetV5AccountWalletBalance(map[string]any{"accountType": "UNIFIED"})
+		if response.Err != nil {
+			return decimal.Zero, response.Err
+		}
+		balances := ccxt.NewBalances(client.ParseBalance(response.Value))
+		return number(balances.Free[asset]), nil
 	}
-	balances, err := a.client.FetchBalance(params...)
+	balances, err := a.client.FetchBalance()
 	if err != nil {
 		return decimal.Zero, err
 	}
