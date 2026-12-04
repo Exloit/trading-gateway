@@ -34,3 +34,5 @@
 - 增加 Binance Portfolio Margin USDT 永续 PAPI 入口，与标准合约入口隔离。双向账户使用显式仓位腿。
 
 - 远端永续 5 倍杠杆上限改为 `TG_ENABLE_LEVERAGE_LIMIT`，默认关闭。杠杆实际值核验继续执行。
+
+- 增加飞书异步通知队列，同一 Webhook 告警只排队一次，后台独立发送和限次重试。
