@@ -51,3 +51,16 @@ func TestPerpetualReduceOnlyUsesContractAmount(t *testing.T) {
 		t.Fatalf("adapted close = %v %+v", err, client)
 	}
 }
+
+func TestBybitSandboxUsesStringReceiveWindow(t *testing.T) {
+	adapter, err := New("bybit", false, "testnet", Credentials{Key: "fixture", Secret: "fixture"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := adapter.client.(*ccxt.Bybit)
+	request := client.DerivedExchange.Sign("v5/account/wallet-balance", []string{"private"}, "GET", map[string]any{"accountType": "UNIFIED"})
+	headers, ok := request["headers"].(map[string]any)
+	if !ok || headers["X-BAPI-RECV-WINDOW"] != "5000" {
+		t.Fatal("receive window would not be serialized as an integer string")
+	}
+}

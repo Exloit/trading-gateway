@@ -70,9 +70,6 @@ func New(venue string, perpetual bool, environment string, creds Credentials) (*
 	if perpetual {
 		options["defaultSubType"] = "linear"
 	}
-	if venue == "bybit" {
-		options["recvWindow"] = "5000"
-	}
 	if authenticated {
 		config["apiKey"], config["secret"], config["password"] = creds.Key, creds.Secret, creds.Passphrase
 	}
@@ -85,7 +82,11 @@ func New(venue string, perpetual bool, environment string, creds Credentials) (*
 			client = ccxt.NewBinance(config)
 		}
 	case "bybit":
-		client = ccxt.NewBybit(config)
+		bybit := ccxt.NewBybit(config)
+		if authenticated {
+			bybit.DerivedExchange = &bybitSignedHeaders{Bybit: bybit}
+		}
+		client = bybit
 	case "okx":
 		client = ccxt.NewOkx(config)
 	default:
@@ -159,15 +160,6 @@ func (a *Adapter) GetTicker(symbol string) (decimal.Decimal, decimal.Decimal, er
 func (a *Adapter) GetBalance(asset string) (decimal.Decimal, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if client, ok := a.client.(*ccxt.Bybit); ok && a.authenticated && !a.perpetual {
-		// Query the unified wallet directly. This avoids the SDK's spot account discovery path.
-		response := <-client.PrivateGetV5AccountWalletBalance(map[string]any{"accountType": "UNIFIED"})
-		if response.Err != nil {
-			return decimal.Zero, response.Err
-		}
-		balances := ccxt.NewBalances(client.ParseBalance(response.Value))
-		return number(balances.Free[asset]), nil
-	}
 	balances, err := a.client.FetchBalance()
 	if err != nil {
 		return decimal.Zero, err
