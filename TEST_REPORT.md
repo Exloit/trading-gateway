@@ -55,3 +55,9 @@ OKX 带 instId 的 Python HTTP 请求返回 403，改用 curl 读取公开市场
 `go mod tidy`、`go mod verify`、`go fmt ./...`、`make test-local`、`make check-local` 均完成。后两项的范围为网关及无需编译 CCXT SDK 的业务包。最新覆盖率为 api 21.3%、executor 63.4%、security 78.9%、simulation 66.4%、storage 68.7%、webhook 46.6%。自主进程冒烟未计入 Go 语句覆盖率。
 
 重新构建 CGO_ENABLED=0 的 Linux AMD64 和 macOS ARM64 网关，分别确认 ELF 和 Mach-O 类型。Linux 运行端到端模拟冒烟测试成功。macOS 产物为交叉构建。Postman 文件经 JSON 语法校验。当前环境缺少 Docker，未构建镜像。全模块测试、适配器 SDK 测试、六场景私有接口及测试网待验证，未执行实盘操作。
+
+## GitHub Actions 验证
+
+- [首次云端构建](https://github.com/Exloit/trading-gateway/actions/runs/47252278750) 成功完成 Linux AMD64 的 CCXT 探针和适配器测试程序构建。适配器测试通过，构建压缩包已下载。
+- [打包产物复验](https://github.com/Exloit/trading-gateway/actions/runs/47254935092) 通过压缩包 SHA-256 校验及现货市价买单、永续 ReduceOnly 参数测试。OKX 的现货和 USDT 永续公开市场已通过 SDK 探针验证。Binance 现货和永续返回 HTTP 451，Bybit 返回地区访问限制。总体探针失败，四个市场仍待在可访问的 GitHub Actions runner 上验证。
+- 按用户要求，后续编译、测试、静态检查和运行验证均在 GitHub Actions 上执行。
