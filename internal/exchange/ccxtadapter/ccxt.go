@@ -160,7 +160,16 @@ func (a *Adapter) GetInstrument(symbol string) (exchange.Instrument, error) {
 func (a *Adapter) GetTicker(symbol string) (decimal.Decimal, decimal.Decimal, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	ticker, err := a.client.FetchTicker(symbol)
+	var ticker ccxt.Ticker
+	var err error
+	if client, ok := a.client.(*ccxt.Binanceusdm); ok && a.demo {
+		// The Binance futures 24-hour ticker does not include bid or ask.
+		var quotes ccxt.Tickers
+		quotes, err = client.FetchBidsAsks(ccxt.WithFetchBidsAsksSymbols([]string{symbol}))
+		ticker = quotes.Tickers[symbol]
+	} else {
+		ticker, err = a.client.FetchTicker(symbol)
+	}
 	if err != nil {
 		return decimal.Zero, decimal.Zero, err
 	}
