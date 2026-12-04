@@ -2,7 +2,7 @@
 
 TradingGateway 接收 TradingView 告警，用 SQLite 持久化写入告警与每个路由的执行任务。当前网关可以本地模拟 USDT 现货市价单、限价单和撤单，也支持配置后的 USDT 永续市价开仓、平仓与反转，提供查询、暂停、恢复和加密保存交易所账户凭证的本地管理接口。
 
-完整的功能、配置和验收步骤见 [用户手册](docs/wiki/Home.md)。
+完整的功能、配置和验收步骤见 [GitHub Wiki](https://github.com/Exloit/trading-gateway/wiki)。手册源文件保存在 [docs/wiki](docs/wiki/Home.md)。
 
 ## 运行本地模拟
 
