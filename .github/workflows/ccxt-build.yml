@@ -48,5 +48,11 @@ jobs:
             dist/ccxt-linux-amd64.tar.gz
             dist/ccxt-linux-amd64.tar.gz.sha256
           if-no-files-found: error
-      - name: Run adapter tests
-        run: ./dist/ccxt-linux-amd64/ccxtadapter.test -test.v
+      - name: Verify packaged adapter tests and public markets
+        working-directory: dist
+        run: |
+          sha256sum --check ccxt-linux-amd64.tar.gz.sha256
+          verify_dir="$(mktemp -d)"
+          tar -xzf ccxt-linux-amd64.tar.gz -C "$verify_dir"
+          "$verify_dir/ccxt-linux-amd64/ccxtadapter.test" -test.v
+          timeout 120 "$verify_dir/ccxt-linux-amd64/market-probe"
