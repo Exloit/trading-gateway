@@ -61,10 +61,13 @@ func New(venue string, perpetual bool, environment string, creds Credentials) (*
 		"timeout": 10000, "enableRateLimit": true,
 		"has": map[string]any{"fetchCurrencies": false},
 		"options": map[string]any{
-			"defaultType": marketType, "defaultSubType": "linear", "fetchCurrencies": false,
+			"defaultType": marketType, "fetchCurrencies": false,
 			"fetchMarkets": map[string]any{"types": []any{fetchType}},
 			"builderFee":   false, "maxRetriesOnFailure": 0,
 		},
+	}
+	if perpetual {
+		config["options"].(map[string]any)["defaultSubType"] = "linear"
 	}
 	if authenticated {
 		config["apiKey"], config["secret"], config["password"] = creds.Key, creds.Secret, creds.Passphrase
@@ -152,7 +155,12 @@ func (a *Adapter) GetTicker(symbol string) (decimal.Decimal, decimal.Decimal, er
 func (a *Adapter) GetBalance(asset string) (decimal.Decimal, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	balances, err := a.client.FetchBalance()
+	var params []any
+	if a.venue == "bybit" && a.authenticated && !a.perpetual {
+		// This testnet spot profile uses a Unified Trading Account.
+		params = append(params, map[string]any{"accountType": "UNIFIED"})
+	}
+	balances, err := a.client.FetchBalance(params...)
 	if err != nil {
 		return decimal.Zero, err
 	}
