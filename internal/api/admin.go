@@ -14,6 +14,7 @@ import (
 
 	"trading-gateway/internal/security"
 	"trading-gateway/internal/simulation"
+	"trading-gateway/internal/testnet"
 )
 
 func Register(mux *http.ServeMux, db *sql.DB, token string, vault *security.Vault) {
@@ -69,6 +70,24 @@ func Register(mux *http.ServeMux, db *sql.DB, token string, vault *security.Vaul
 			return
 		}
 		output(w, http.StatusOK, map[string]string{"status": "cancelled"})
+	})
+	protected("GET /api/v1/testnet-orders", list(db, `SELECT i.task_id,t.account_id,i.client_order_id,i.exchange_order_id,i.status,
+	  i.cancel_requested_at_ms,i.cancel_attempted_at_ms FROM execution_intents i JOIN execution_tasks t ON t.id=i.task_id
+	  WHERE i.task_id > ? ORDER BY i.task_id LIMIT ?`, scanTestnetOrder))
+	protected("POST /api/v1/testnet-orders/{id}/cancel", func(w http.ResponseWriter, r *http.Request) {
+		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+		if err != nil || id <= 0 {
+			output(w, http.StatusBadRequest, map[string]string{"code": "invalid_id"})
+			return
+		}
+		err = testnet.RequestCancellation(r.Context(), db, id, time.Now())
+		if errors.Is(err, testnet.ErrOrderNotOpen) {
+			output(w, http.StatusConflict, map[string]string{"code": "order_not_open"})
+		} else if err != nil {
+			unavailable(w)
+		} else {
+			output(w, http.StatusAccepted, map[string]string{"status": "cancel_requested"})
+		}
 	})
 	protected("GET /api/v1/positions", list(db, `SELECT rowid,account_id,symbol,quantity,entry_price,margin,leverage
   FROM simulated_positions WHERE rowid > ? AND quantity <> '0' ORDER BY rowid LIMIT ?`, scanPosition))
@@ -257,4 +276,21 @@ func scanPosition(s scanner) (positionItem, error) {
 	var p positionItem
 	err := s.Scan(&p.ID, &p.AccountID, &p.Symbol, &p.Quantity, &p.EntryPrice, &p.Margin, &p.Leverage)
 	return p, err
+}
+
+type testnetOrder struct {
+	TaskID            int64  `json:"task_id"`
+	AccountID         string `json:"account_id"`
+	ClientOrderID     string `json:"client_order_id"`
+	ExchangeOrderID   string `json:"exchange_order_id"`
+	Status            string `json:"status"`
+	CancelRequestedAt *int64 `json:"cancel_requested_at_ms,omitempty"`
+	CancelAttemptedAt *int64 `json:"cancel_attempted_at_ms,omitempty"`
+}
+
+func scanTestnetOrder(s scanner) (testnetOrder, error) {
+	var order testnetOrder
+	err := s.Scan(&order.TaskID, &order.AccountID, &order.ClientOrderID, &order.ExchangeOrderID, &order.Status,
+		&order.CancelRequestedAt, &order.CancelAttemptedAt)
+	return order, err
 }

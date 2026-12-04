@@ -301,6 +301,13 @@ func (a *Adapter) PlaceOrder(r exchange.OrderRequest) (exchange.Order, error) {
 func (a *Adapter) GetOrder(symbol, exchangeID, clientID string) (exchange.Order, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if client, ok := a.client.(*ccxt.Bybit); ok && a.authenticated && !a.perpetual {
+		market, exists := a.markets[symbol]
+		if !exists || !market.Spot || market.Id == nil {
+			return exchange.Order{}, errors.New("Bybit spot market not loaded")
+		}
+		return bybitSpotOrder(client, *market.Id, exchangeID, clientID)
+	}
 	options := []ccxt.FetchOrderOptions{ccxt.WithFetchOrderSymbol(symbol)}
 	if exchangeID == "" {
 		if !validID.MatchString(clientID) {

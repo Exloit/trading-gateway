@@ -114,3 +114,70 @@ func TestPreparationRequiresExplicitSymbolMapping(t *testing.T) {
 		t.Fatal("unmapped symbol was accepted")
 	}
 }
+
+type cancelVenue struct {
+	Venue
+	calls int
+}
+
+func (v *cancelVenue) GetOrder(_ string, id, client string) (exchange.Order, error) {
+	state := "submitted"
+	if v.calls != 0 {
+		state = "cancelled"
+	}
+	return exchange.Order{ID: id, ClientID: client, Status: state}, nil
+}
+func (v *cancelVenue) CancelOrder(symbol, id string) (exchange.Order, error) {
+	if symbol != "BTC/USDT" || id != "remote1" {
+		return exchange.Order{}, errors.New("wrong order")
+	}
+	v.calls++
+	return exchange.Order{}, errors.New("cancellation acknowledgment timed out")
+}
+
+func TestWorkerConfirmsCancellationAfterTimeout(t *testing.T) {
+	ctx := context.Background()
+	db, err := storage.Open(ctx, filepath.Join(t.TempDir(), "cancel.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := storage.Migrate(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO exchange_accounts(id,name,exchange,environment,enabled,encrypted_credentials)
+ VALUES('demo','demo','bybit','testnet',1,x'01')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO webhook_alerts(id,strategy_id,signal_id,payload,received_at_ms,expires_at_ms)
+ VALUES(1,'s','one','{}',1,2)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO execution_tasks(id,alert_id,binding_id,account_id,market,status)
+ VALUES(1,1,'r','demo','spot','reconciling')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO execution_intents(task_id,client_order_id,request,exchange_order_id,status,created_at_ms,updated_at_ms)
+ VALUES(1,'client1','{"Symbol":"BTC/USDT"}','remote1','submitted',1,1)`); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := RequestCancellation(ctx, db, 1, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fake := &cancelVenue{}
+	worker := New(db, "demo", "bybit", func([]byte) (Venue, error) { return fake, nil })
+	for range 2 {
+		if err := worker.Tick(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	assertState(t, db, "cancelled")
+	if fake.calls != 1 {
+		t.Fatalf("cancellation calls = %d", fake.calls)
+	}
+	if err := RequestCancellation(ctx, db, 1, time.Now()); !errors.Is(err, ErrOrderNotOpen) {
+		t.Fatalf("terminal cancel = %v", err)
+	}
+}

@@ -18,6 +18,7 @@ import (
 type Venue interface {
 	executor.Venue
 	executor.MarketVenue
+	CancelOrder(symbol, exchangeID string) (exchange.Order, error)
 }
 
 type Worker struct {
@@ -65,7 +66,10 @@ func (w *Worker) Tick(ctx context.Context) error {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}
-		return err
+		if err != nil {
+			return err
+		}
+		return w.cancelIfRequested(ctx, venue, active)
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
 		return err
