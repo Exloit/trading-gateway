@@ -41,6 +41,8 @@ paths:
                   enum: [buy, sell, open_long, open_short, close_long, close_short, reverse_long, reverse_short, cancel]
                 order_type: {type: string, enum: [market, limit]}
                 reason: {type: string, enum: [entry_breakout, entry_breakdown, protective_stop, ma_exit]}
+                source_ticker: {type: string, description: TradingView chart exchange and ticker for display.}
+                source_name: {type: string, description: TradingView chart description for display when the ticker is unmapped.}
                 trigger_price: {type: string, description: Strategy trigger price for notifications.}
                 quantity: {type: string}
                 price: {type: string}
