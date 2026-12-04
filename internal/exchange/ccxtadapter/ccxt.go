@@ -37,20 +37,29 @@ type Adapter struct {
 	venue         string
 	perpetual     bool
 	authenticated bool
-	demo          bool
 	mu            sync.Mutex
 	markets       map[string]ccxt.MarketInterface
 }
 
 func New(venue string, perpetual bool, environment string, creds Credentials) (*Adapter, error) {
-	if environment != "public" && environment != "testnet" && (environment != "demo" || venue != "binance") {
+	switch environment {
+	case "public", "testnet":
+	case "demo":
+		if venue != "binance" {
+			return nil, errors.New("unsupported exchange demo environment")
+		}
+	case "live":
+		if venue != "binance" && venue != "bybit" {
+			return nil, errors.New("unsupported live exchange")
+		}
+	default:
 		return nil, errors.New("unsupported exchange environment")
 	}
 	if venue == "binance" && environment == "testnet" {
 		return nil, errors.New("Binance sandbox accounts require Demo Trading")
 	}
 	demo := environment == "demo"
-	authenticated := environment == "testnet" || demo
+	authenticated := environment != "public"
 	if authenticated && (creds.Key == "" || creds.Secret == "" || (venue == "okx" && creds.Passphrase == "")) {
 		return nil, errors.New("missing exchange credentials")
 	}
@@ -97,12 +106,16 @@ func New(venue string, perpetual bool, environment string, creds Credentials) (*
 	default:
 		return nil, errors.New("unsupported exchange")
 	}
-	if authenticated {
+	if environment == "live" {
+		if err := validateLiveURLs(client); err != nil {
+			return nil, err
+		}
+	} else if authenticated {
 		if err := sandbox(client, demo); err != nil {
 			return nil, err
 		}
 	}
-	return &Adapter{client: client, venue: venue, perpetual: perpetual, authenticated: authenticated, demo: demo}, nil
+	return &Adapter{client: client, venue: venue, perpetual: perpetual, authenticated: authenticated}, nil
 }
 
 func sandbox(client sdk, demo bool) (err error) {
@@ -125,6 +138,32 @@ func sandbox(client sdk, demo bool) (err error) {
 	}
 	client.SetSandboxMode(true)
 	return nil
+}
+
+func validateLiveURLs(client sdk) error {
+	switch venue := client.(type) {
+	case *ccxt.Binance:
+		return validateAPIURLs(venue.Urls, map[string]string{
+			"public":  "https://api.binance.com/api/v3",
+			"private": "https://api.binance.com/api/v3",
+		})
+	case *ccxt.Binanceusdm:
+		return validateAPIURLs(venue.Urls, map[string]string{
+			"fapiPublic":    "https://fapi.binance.com/fapi/v1",
+			"fapiPrivate":   "https://fapi.binance.com/fapi/v1",
+			"fapiPrivateV3": "https://fapi.binance.com/fapi/v3",
+		})
+	case *ccxt.Bybit:
+		if venue.Hostname != "bybit.com" {
+			return errors.New("unexpected Bybit live host")
+		}
+		return validateAPIURLs(venue.Urls, map[string]string{
+			"public":  "https://api.{hostname}",
+			"private": "https://api.{hostname}",
+		})
+	default:
+		return errors.New("unsupported live client")
+	}
 }
 
 func (a *Adapter) LoadMarkets() error {
@@ -165,7 +204,7 @@ func (a *Adapter) GetTicker(symbol string) (decimal.Decimal, decimal.Decimal, er
 	defer a.mu.Unlock()
 	var ticker ccxt.Ticker
 	var err error
-	if client, ok := a.client.(*ccxt.Binanceusdm); ok && a.demo {
+	if client, ok := a.client.(*ccxt.Binanceusdm); ok && a.authenticated {
 		// The Binance futures 24-hour ticker does not include bid or ask.
 		var quotes ccxt.Tickers
 		quotes, err = client.FetchBidsAsks(ccxt.WithFetchBidsAsksSymbols([]string{symbol}))
@@ -196,8 +235,8 @@ func (a *Adapter) GetBalance(asset string) (decimal.Decimal, error) {
 func (a *Adapter) GetPosition(symbol string) (exchange.Position, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if client, ok := a.client.(*ccxt.Binanceusdm); ok && a.demo {
-		return a.binanceDemoPosition(client, symbol)
+	if client, ok := a.client.(*ccxt.Binanceusdm); ok && a.authenticated {
+		return a.binanceLinearPosition(client, symbol)
 	}
 	if client, ok := a.client.(*ccxt.Bybit); ok && a.authenticated && a.perpetual {
 		return a.bybitLinearPosition(client, symbol)

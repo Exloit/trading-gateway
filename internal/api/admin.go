@@ -17,7 +17,7 @@ import (
 	"trading-gateway/internal/testnet"
 )
 
-func Register(mux *http.ServeMux, db *sql.DB, token string, vault *security.Vault) {
+func Register(mux *http.ServeMux, db *sql.DB, token string, vault *security.Vault, liveAccounts map[string]string) {
 	if token == "" {
 		return
 	}
@@ -50,8 +50,8 @@ func Register(mux *http.ServeMux, db *sql.DB, token string, vault *security.Vaul
 	protected("PUT /api/v1/strategies/{id}", putStrategy(db, expected, true))
 	protected("GET /api/v1/accounts", list(db, `SELECT rowid, id, name, exchange, environment, network, enabled, created_at, updated_at
   FROM exchange_accounts WHERE rowid > ? ORDER BY rowid LIMIT ?`, scanAccount))
-	protected("POST /api/v1/accounts", putAccount(db, vault, false))
-	protected("PUT /api/v1/accounts/{id}", putAccount(db, vault, true))
+	protected("POST /api/v1/accounts", putAccount(db, vault, false, liveAccounts))
+	protected("PUT /api/v1/accounts/{id}", putAccount(db, vault, true, liveAccounts))
 	protected("GET /api/v1/orders", list(db, `SELECT id, task_id, account_id, client_order_id, symbol, side, order_type, status, quantity,
   filled_quantity, average_price, limit_price, created_at_ms, updated_at_ms FROM orders WHERE id > ? ORDER BY id LIMIT ?`, scanOrder))
 	protected("POST /api/v1/orders/{id}/cancel", func(w http.ResponseWriter, r *http.Request) {
@@ -71,24 +71,39 @@ func Register(mux *http.ServeMux, db *sql.DB, token string, vault *security.Vaul
 		}
 		output(w, http.StatusOK, map[string]string{"status": "cancelled"})
 	})
-	protected("GET /api/v1/testnet-orders", list(db, `SELECT i.task_id,t.account_id,i.client_order_id,i.exchange_order_id,i.status,
-	  i.cancel_requested_at_ms,i.cancel_attempted_at_ms FROM execution_intents i JOIN execution_tasks t ON t.id=i.task_id
-	  WHERE i.task_id > ? ORDER BY i.task_id LIMIT ?`, scanTestnetOrder))
-	protected("POST /api/v1/testnet-orders/{id}/cancel", func(w http.ResponseWriter, r *http.Request) {
-		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
-		if err != nil || id <= 0 {
-			output(w, http.StatusBadRequest, map[string]string{"code": "invalid_id"})
-			return
-		}
-		err = testnet.RequestCancellation(r.Context(), db, id, time.Now())
-		if errors.Is(err, testnet.ErrOrderNotOpen) {
-			output(w, http.StatusConflict, map[string]string{"code": "order_not_open"})
-		} else if err != nil {
-			unavailable(w)
-		} else {
-			output(w, http.StatusAccepted, map[string]string{"status": "cancel_requested"})
-		}
-	})
+	for _, environment := range []string{"testnet", "live"} {
+		path := "/api/v1/" + environment + "-orders"
+		protected("GET "+path, list(db, `SELECT i.task_id,t.account_id,i.client_order_id,i.exchange_order_id,i.status,
+ i.cancel_requested_at_ms,i.cancel_attempted_at_ms FROM execution_intents i JOIN execution_tasks t ON t.id=i.task_id
+ JOIN exchange_accounts a ON a.id=t.account_id
+ WHERE a.environment='`+environment+`' AND i.task_id > ? ORDER BY i.task_id LIMIT ?`, scanTestnetOrder))
+		protected("POST "+path+"/{id}/cancel", func(w http.ResponseWriter, r *http.Request) {
+			id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+			if err != nil || id <= 0 {
+				output(w, http.StatusBadRequest, map[string]string{"code": "invalid_id"})
+				return
+			}
+			var matches bool
+			err = db.QueryRowContext(r.Context(), `SELECT EXISTS (SELECT 1 FROM execution_tasks t
+ JOIN exchange_accounts a ON a.id=t.account_id WHERE t.id=? AND a.environment=?)`, id, environment).Scan(&matches)
+			if err != nil {
+				unavailable(w)
+				return
+			}
+			if !matches {
+				output(w, http.StatusNotFound, map[string]string{"code": "order_not_found"})
+				return
+			}
+			err = testnet.RequestCancellation(r.Context(), db, id, time.Now())
+			if errors.Is(err, testnet.ErrOrderNotOpen) {
+				output(w, http.StatusConflict, map[string]string{"code": "order_not_open"})
+			} else if err != nil {
+				unavailable(w)
+			} else {
+				output(w, http.StatusAccepted, map[string]string{"status": "cancel_requested"})
+			}
+		})
+	}
 	protected("GET /api/v1/positions", list(db, `SELECT rowid,account_id,symbol,quantity,entry_price,margin,leverage
   FROM simulated_positions WHERE rowid > ? AND quantity <> '0' ORDER BY rowid LIMIT ?`, scanPosition))
 	protected("GET /api/v1/balances", list(db, `SELECT rowid, account_id, asset, amount FROM simulated_balances WHERE rowid > ? ORDER BY rowid LIMIT ?`, scanBalance))

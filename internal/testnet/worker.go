@@ -22,19 +22,20 @@ type Venue interface {
 }
 
 type Worker struct {
-	db        *sql.DB
-	accountID string
-	exchange  string
-	market    string
-	network   string
-	connect   func([]byte) (Venue, error)
-	encrypted []byte
-	venue     Venue
+	db          *sql.DB
+	accountID   string
+	exchange    string
+	market      string
+	network     string
+	environment string
+	connect     func([]byte) (Venue, error)
+	encrypted   []byte
+	venue       Venue
 }
 
 // New creates a worker for one explicitly configured testnet spot account. Tick is called serially.
 func New(db *sql.DB, accountID, exchange string, connect func([]byte) (Venue, error)) *Worker {
-	return &Worker{db: db, accountID: accountID, exchange: exchange, market: "spot", network: "testnet", connect: connect}
+	return &Worker{db: db, accountID: accountID, exchange: exchange, market: "spot", network: "testnet", environment: "testnet", connect: connect}
 }
 
 func NewBybitPerpetual(db *sql.DB, accountID string, connect func([]byte) (Venue, error)) *Worker {
@@ -52,10 +53,19 @@ func NewBinanceDemo(db *sql.DB, accountID string, perpetual bool, connect func([
 	return w
 }
 
+func NewLive(db *sql.DB, accountID, venue string, perpetual bool, connect func([]byte) (Venue, error)) *Worker {
+	w := New(db, accountID, venue, connect)
+	w.environment = "live"
+	if perpetual {
+		w.market = "usdt_perpetual"
+	}
+	return w
+}
+
 func (w *Worker) client(ctx context.Context) (Venue, error) {
 	var ciphertext []byte
 	err := w.db.QueryRowContext(ctx, `SELECT encrypted_credentials FROM exchange_accounts
-  WHERE id=? AND exchange=? AND environment='testnet' AND enabled=1 AND network=?`, w.accountID, w.exchange, w.network).Scan(&ciphertext)
+  WHERE id=? AND exchange=? AND environment=? AND enabled=1 AND network=?`, w.accountID, w.exchange, w.environment, w.network).Scan(&ciphertext)
 	if err != nil {
 		return nil, err
 	}
@@ -73,7 +83,10 @@ func (w *Worker) client(ctx context.Context) (Venue, error) {
 func (w *Worker) Tick(ctx context.Context) error {
 	var active int64
 	err := w.db.QueryRowContext(ctx, `SELECT id FROM execution_tasks
-   WHERE account_id=? AND market=? AND status='reconciling' ORDER BY id LIMIT 1`, w.accountID, w.market).Scan(&active)
+   WHERE account_id=? AND market=? AND status='reconciling'
+   AND EXISTS (SELECT 1 FROM exchange_accounts a WHERE a.id=execution_tasks.account_id
+     AND a.exchange=? AND a.environment=? AND a.network=?)
+   ORDER BY id LIMIT 1`, w.accountID, w.market, w.exchange, w.environment, w.network).Scan(&active)
 	if err == nil {
 		venue, err := w.client(ctx)
 		if err != nil {
@@ -93,7 +106,9 @@ func (w *Worker) Tick(ctx context.Context) error {
 	}
 
 	var lease storage.Lease
-	if w.network == "demo" {
+	if w.environment == "live" {
+		lease, err = storage.ClaimLive(ctx, w.db, time.Now(), time.Minute, w.accountID, w.exchange, w.market)
+	} else if w.network == "demo" {
 		lease, err = storage.ClaimBinanceDemo(ctx, w.db, time.Now(), time.Minute, w.accountID, w.market)
 	} else if w.market == "usdt_perpetual" {
 		lease, err = storage.ClaimBybitTestnetPerpetual(ctx, w.db, time.Now(), time.Minute, w.accountID)

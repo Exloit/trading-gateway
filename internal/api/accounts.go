@@ -37,7 +37,7 @@ func scanAccount(s scanner) (account, error) {
 	return a, err
 }
 
-func putAccount(db *sql.DB, vault *security.Vault, update bool) http.HandlerFunc {
+func putAccount(db *sql.DB, vault *security.Vault, update bool, liveAccounts map[string]string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if vault == nil {
 			output(w, http.StatusServiceUnavailable, map[string]string{"code": "master_key_unavailable"})
@@ -73,7 +73,7 @@ func putAccount(db *sql.DB, vault *security.Vault, update bool) http.HandlerFunc
 			!accountID.MatchString(input.ID) || strings.TrimSpace(input.Name) == "" || len(input.Name) > 128 ||
 			(input.Exchange != "binance" && input.Exchange != "bybit" && input.Exchange != "okx") ||
 			(input.Environment != "testnet" && input.Environment != "live") ||
-			(input.Environment == "live" && input.Enabled) ||
+			(input.Environment == "live" && (input.Exchange == "okx" || (input.Enabled && liveAccounts[input.ID] != input.Exchange))) ||
 			input.APIKey == "" || input.APISecret == "" || (input.Exchange == "okx" && input.Passphrase == "") {
 			output(w, http.StatusUnprocessableEntity, map[string]string{"code": "invalid_account"})
 			return
@@ -92,10 +92,10 @@ func putAccount(db *sql.DB, vault *security.Vault, update bool) http.HandlerFunc
 		ctx := r.Context()
 		var result sql.Result
 		if update {
-			result, err = db.ExecContext(ctx, `UPDATE exchange_accounts SET name=?,exchange=?,environment=?,enabled=?,
-    encrypted_credentials=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND network=?
+			result, err = db.ExecContext(ctx, `UPDATE exchange_accounts SET name=?,enabled=?,
+    encrypted_credentials=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND network=? AND exchange=? AND environment=?
       AND NOT EXISTS (SELECT 1 FROM execution_tasks
-        WHERE account_id=exchange_accounts.id AND status IN ('processing','reconciling'))`, input.Name, input.Exchange, input.Environment, input.Enabled, encrypted, input.ID, input.Network)
+        WHERE account_id=exchange_accounts.id AND status IN ('processing','reconciling'))`, input.Name, input.Enabled, encrypted, input.ID, input.Network, input.Exchange, input.Environment)
 		} else {
 			result, err = db.ExecContext(ctx, `INSERT INTO exchange_accounts (id,name,exchange,environment,network,enabled,encrypted_credentials)
     VALUES (?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING`, input.ID, input.Name, input.Exchange, input.Environment, input.Network, input.Enabled, encrypted)
@@ -111,14 +111,16 @@ func putAccount(db *sql.DB, vault *security.Vault, update bool) http.HandlerFunc
 		}
 		if affected == 0 {
 			if update {
-				var existingNetwork string
-				err := db.QueryRowContext(ctx, "SELECT network FROM exchange_accounts WHERE id=?", input.ID).Scan(&existingNetwork)
+				var existingNetwork, existingExchange, existingEnvironment string
+				err := db.QueryRowContext(ctx, "SELECT network,exchange,environment FROM exchange_accounts WHERE id=?", input.ID).Scan(&existingNetwork, &existingExchange, &existingEnvironment)
 				if err == sql.ErrNoRows {
 					output(w, http.StatusNotFound, map[string]string{"code": "account_not_found"})
 				} else if err != nil {
 					unavailable(w)
 				} else if existingNetwork != input.Network {
 					output(w, http.StatusConflict, map[string]string{"code": "account_network_is_immutable"})
+				} else if existingExchange != input.Exchange || existingEnvironment != input.Environment {
+					output(w, http.StatusConflict, map[string]string{"code": "account_venue_is_immutable"})
 				} else {
 					output(w, http.StatusConflict, map[string]string{"code": "account_has_active_tasks"})
 				}

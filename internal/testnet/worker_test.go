@@ -205,3 +205,43 @@ func verifyCancel(t *testing.T, state string, filled decimal.Decimal) {
 		t.Fatalf("terminal cancel = %v", err)
 	}
 }
+
+func TestLiveTasksAreIsolatedFromTestnetAndSimulation(t *testing.T) {
+	ctx := context.Background()
+	db, err := storage.Open(ctx, filepath.Join(t.TempDir(), "live.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := storage.Migrate(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	if _, err := db.Exec(`INSERT INTO webhook_alerts VALUES(1,'strategy','signal','{}',?,?)`,
+		now.UnixMilli(), now.Add(time.Minute).UnixMilli()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO exchange_accounts(id,name,exchange,environment,enabled,encrypted_credentials)
+ VALUES('production','production','bybit','live',1,x'01')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO execution_tasks(id,alert_id,binding_id,account_id,market,status)
+ VALUES(1,1,'route','production','spot','pending')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := storage.ClaimTestnetSpot(ctx, db, now, time.Minute, "production", "bybit"); !errors.Is(err, storage.ErrQueueEmpty) {
+		t.Fatalf("testnet claimed live task: %v", err)
+	}
+	if _, err := storage.ClaimAccount(ctx, db, now, time.Minute, "production"); !errors.Is(err, storage.ErrQueueEmpty) {
+		t.Fatalf("simulation claimed live task: %v", err)
+	}
+	for _, wrong := range []struct{ venue, market string }{{"binance", "spot"}, {"bybit", "usdt_perpetual"}} {
+		if _, err := storage.ClaimLive(ctx, db, now, time.Minute, "production", wrong.venue, wrong.market); !errors.Is(err, storage.ErrQueueEmpty) {
+			t.Fatalf("incorrect live worker claimed task: %v", err)
+		}
+	}
+	lease, err := storage.ClaimLive(ctx, db, now, time.Minute, "production", "bybit", "spot")
+	if err != nil || lease.ID != 1 {
+		t.Fatalf("matching live worker: lease=%+v err=%v", lease, err)
+	}
+}

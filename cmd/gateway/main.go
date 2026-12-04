@@ -78,37 +78,45 @@ func run(ctx context.Context, logger *slog.Logger, backup string) error {
 			return err
 		}
 	}
-	var demoWorkers []*testnet.Worker
+	var exchangeWorkers []*testnet.Worker
 	selected := make(map[string]bool)
+	liveAccounts := make(map[string]string)
+	liveEnabled := os.Getenv("TG_ENABLE_LIVE_TRADING") == "true"
 	for _, entry := range []struct {
-		venue, variable string
-		perpetual       bool
-		demo            bool
+		venue, variable, environment string
+		perpetual                    bool
 	}{
-		{"okx", "TG_OKX_SPOT_TESTNET_ACCOUNT", false, false},
-		{"bybit", "TG_BYBIT_SPOT_TESTNET_ACCOUNT", false, false},
-		{"bybit", "TG_BYBIT_PERPETUAL_TESTNET_ACCOUNT", true, false},
-		{"binance", "TG_BINANCE_SPOT_DEMO_ACCOUNT", false, true},
-		{"binance", "TG_BINANCE_PERPETUAL_DEMO_ACCOUNT", true, true},
+		{"okx", "TG_OKX_SPOT_TESTNET_ACCOUNT", "testnet", false},
+		{"bybit", "TG_BYBIT_SPOT_TESTNET_ACCOUNT", "testnet", false},
+		{"bybit", "TG_BYBIT_PERPETUAL_TESTNET_ACCOUNT", "testnet", true},
+		{"binance", "TG_BINANCE_SPOT_DEMO_ACCOUNT", "demo", false},
+		{"binance", "TG_BINANCE_PERPETUAL_DEMO_ACCOUNT", "demo", true},
+		{"binance", "TG_BINANCE_SPOT_LIVE_ACCOUNT", "live", false},
+		{"binance", "TG_BINANCE_PERPETUAL_LIVE_ACCOUNT", "live", true},
+		{"bybit", "TG_BYBIT_SPOT_LIVE_ACCOUNT", "live", false},
+		{"bybit", "TG_BYBIT_PERPETUAL_LIVE_ACCOUNT", "live", true},
 	} {
 		account := os.Getenv(entry.variable)
 		if account == "" {
 			continue
 		}
+		if entry.environment == "live" && !liveEnabled {
+			return errors.New("live account configured without TG_ENABLE_LIVE_TRADING=true")
+		}
 		if vault == nil || cfg.AdminToken == "" || !regexp.MustCompile(`^[A-Za-z0-9_.-]{1,128}$`).MatchString(account) {
-			return errors.New("testnet worker requires valid account ID, admin token and master key")
+			return errors.New("exchange worker requires valid account ID, admin token and master key")
 		}
 		if _, exists := cfg.SimulatedAccounts[account]; exists {
-			return errors.New("testnet account ID conflicts with a simulated account")
+			return errors.New("exchange account ID conflicts with a simulated account")
 		}
 		if selected[account] {
-			return errors.New("testnet account configured for multiple exchanges")
+			return errors.New("account configured for multiple workers")
 		}
 		selected[account] = true
 		connect := func(encrypted []byte) (testnet.Venue, error) {
 			cleartext, err := vault.Open(account, encrypted)
 			if err != nil {
-				return nil, errors.New("could not decrypt demo credentials")
+				return nil, errors.New("could not decrypt exchange credentials")
 			}
 			defer clear(cleartext)
 			var credentials struct {
@@ -117,13 +125,9 @@ func run(ctx context.Context, logger *slog.Logger, backup string) error {
 				Passphrase string `json:"passphrase"`
 			}
 			if err := json.Unmarshal(cleartext, &credentials); err != nil {
-				return nil, errors.New("invalid stored demo credentials")
+				return nil, errors.New("invalid stored exchange credentials")
 			}
-			environment := "testnet"
-			if entry.demo {
-				environment = "demo"
-			}
-			venue, err := ccxtadapter.New(entry.venue, entry.perpetual, environment, ccxtadapter.Credentials{Key: credentials.Key, Secret: credentials.Secret, Passphrase: credentials.Passphrase})
+			venue, err := ccxtadapter.New(entry.venue, entry.perpetual, entry.environment, ccxtadapter.Credentials{Key: credentials.Key, Secret: credentials.Secret, Passphrase: credentials.Passphrase})
 			if err != nil {
 				return nil, err
 			}
@@ -132,15 +136,18 @@ func run(ctx context.Context, logger *slog.Logger, backup string) error {
 			}
 			return venue, nil
 		}
-		if entry.demo {
-			demoWorkers = append(demoWorkers, testnet.NewBinanceDemo(db, account, entry.perpetual, connect))
+		if entry.environment == "live" {
+			liveAccounts[account] = entry.venue
+			exchangeWorkers = append(exchangeWorkers, testnet.NewLive(db, account, entry.venue, entry.perpetual, connect))
+		} else if entry.environment == "demo" {
+			exchangeWorkers = append(exchangeWorkers, testnet.NewBinanceDemo(db, account, entry.perpetual, connect))
 		} else if entry.perpetual {
-			demoWorkers = append(demoWorkers, testnet.NewBybitPerpetual(db, account, connect))
+			exchangeWorkers = append(exchangeWorkers, testnet.NewBybitPerpetual(db, account, connect))
 		} else {
-			demoWorkers = append(demoWorkers, testnet.New(db, account, entry.venue, connect))
+			exchangeWorkers = append(exchangeWorkers, testnet.New(db, account, entry.venue, connect))
 		}
 	}
-	api.Register(mux, db, cfg.AdminToken, vault)
+	api.Register(mux, db, cfg.AdminToken, vault, liveAccounts)
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		if err := db.PingContext(r.Context()); err != nil {
@@ -158,7 +165,7 @@ func run(ctx context.Context, logger *slog.Logger, backup string) error {
 	}
 	workerCtx, stopWorker := context.WithCancel(ctx)
 	var workers sync.WaitGroup
-	for _, demoWorker := range demoWorkers {
+	for _, exchangeWorker := range exchangeWorkers {
 		workers.Go(func() {
 			ticker := time.NewTicker(3 * time.Second)
 			defer ticker.Stop()
@@ -167,8 +174,8 @@ func run(ctx context.Context, logger *slog.Logger, backup string) error {
 				case <-workerCtx.Done():
 					return
 				case <-ticker.C:
-					if err := demoWorker.Tick(workerCtx); err != nil && workerCtx.Err() == nil {
-						logger.Error("testnet worker could not advance")
+					if err := exchangeWorker.Tick(workerCtx); err != nil && workerCtx.Err() == nil {
+						logger.Error("exchange worker could not advance")
 					}
 				}
 			}

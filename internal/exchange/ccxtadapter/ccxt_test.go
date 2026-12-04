@@ -92,3 +92,18 @@ func TestBinanceDemoModeSelectsIsolatedHosts(t *testing.T) {
 		t.Fatal("Binance demo environment accepted for another exchange")
 	}
 }
+
+func TestLiveEnvironmentsSelectProductionHosts(t *testing.T) {
+	creds := Credentials{Key: "fixture", Secret: "fixture"}
+	for _, venue := range []string{"binance", "bybit"} {
+		for _, perpetual := range []bool{false, true} {
+			adapter, err := New(venue, perpetual, "live", creds)
+			if err != nil || !adapter.authenticated {
+				t.Fatalf("%s perpetual=%v: %v", venue, perpetual, err)
+			}
+		}
+	}
+	if _, err := New("okx", false, "live", creds); err == nil {
+		t.Fatal("OKX live was accepted")
+	}
+}

@@ -10,10 +10,6 @@ import (
 )
 
 func validateBinanceDemoURLs(urls map[string]any, perpetual bool) error {
-	api, ok := urls["api"].(map[string]any)
-	if !ok {
-		return errors.New("Binance demo URLs not set")
-	}
 	expected := map[string]string{
 		"public":  "https://demo-api.binance.com/api/v3",
 		"private": "https://demo-api.binance.com/api/v3",
@@ -25,18 +21,26 @@ func validateBinanceDemoURLs(urls map[string]any, perpetual bool) error {
 			"fapiPrivateV3": "https://demo-fapi.binance.com/fapi/v3",
 		}
 	}
+	return validateAPIURLs(urls, expected)
+}
+
+func validateAPIURLs(urls map[string]any, expected map[string]string) error {
+	api, ok := urls["api"].(map[string]any)
+	if !ok {
+		return errors.New("exchange API URLs not set")
+	}
 	for endpoint, want := range expected {
 		if api[endpoint] != want {
-			return errors.New("unexpected Binance demo endpoint")
+			return errors.New("unexpected exchange API endpoint")
 		}
 	}
 	return nil
 }
 
-func (a *Adapter) binanceDemoPosition(client *ccxt.Binanceusdm, symbol string) (exchange.Position, error) {
+func (a *Adapter) binanceLinearPosition(client *ccxt.Binanceusdm, symbol string) (exchange.Position, error) {
 	market, ok := a.markets[symbol]
 	if !ok || !market.Swap || market.Linear == nil || !*market.Linear || text(market.Settle) != "USDT" || market.Id == nil {
-		return exchange.Position{}, errors.New("Binance demo USDT perpetual instrument not loaded")
+		return exchange.Position{}, errors.New("Binance USDT perpetual instrument not loaded")
 	}
 	params := map[string]any{"symbol": *market.Id}
 	cfg := <-client.FapiPrivateGetSymbolConfig(params)
