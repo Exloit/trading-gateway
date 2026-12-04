@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -10,15 +11,18 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"regexp"
 	"sync"
 	"syscall"
 	"time"
 
 	"trading-gateway/internal/api"
 	"trading-gateway/internal/config"
+	"trading-gateway/internal/exchange/ccxtadapter"
 	"trading-gateway/internal/security"
 	"trading-gateway/internal/simulation"
 	"trading-gateway/internal/storage"
+	"trading-gateway/internal/testnet"
 	"trading-gateway/internal/webhook"
 )
 
@@ -74,6 +78,38 @@ func run(ctx context.Context, logger *slog.Logger, backup string) error {
 			return err
 		}
 	}
+	var demoWorker *testnet.Worker
+	if account := os.Getenv("TG_OKX_SPOT_TESTNET_ACCOUNT"); account != "" {
+		if vault == nil || cfg.AdminToken == "" || !regexp.MustCompile(`^[A-Za-z0-9_.-]{1,128}$`).MatchString(account) {
+			return errors.New("OKX demo worker requires valid account ID, admin token and master key")
+		}
+		if _, exists := cfg.SimulatedAccounts[account]; exists {
+			return errors.New("OKX demo account ID conflicts with a simulated account")
+		}
+		demoWorker = testnet.New(db, account, func(encrypted []byte) (testnet.Venue, error) {
+			cleartext, err := vault.Open(account, encrypted)
+			if err != nil {
+				return nil, errors.New("could not decrypt demo credentials")
+			}
+			defer clear(cleartext)
+			var entry struct {
+				Key        string `json:"api_key"`
+				Secret     string `json:"api_secret"`
+				Passphrase string `json:"passphrase"`
+			}
+			if err := json.Unmarshal(cleartext, &entry); err != nil {
+				return nil, errors.New("invalid stored demo credentials")
+			}
+			venue, err := ccxtadapter.New("okx", false, "testnet", ccxtadapter.Credentials{Key: entry.Key, Secret: entry.Secret, Passphrase: entry.Passphrase})
+			if err != nil {
+				return nil, err
+			}
+			if err := venue.LoadMarkets(); err != nil {
+				return nil, err
+			}
+			return venue, nil
+		})
+	}
 	api.Register(mux, db, cfg.AdminToken, vault)
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -92,6 +128,22 @@ func run(ctx context.Context, logger *slog.Logger, backup string) error {
 	}
 	workerCtx, stopWorker := context.WithCancel(ctx)
 	var workers sync.WaitGroup
+	if demoWorker != nil {
+		workers.Go(func() {
+			ticker := time.NewTicker(3 * time.Second)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-workerCtx.Done():
+					return
+				case <-ticker.C:
+					if err := demoWorker.Tick(workerCtx); err != nil && workerCtx.Err() == nil {
+						logger.Error("OKX demo worker could not advance")
+					}
+				}
+			}
+		})
+	}
 	for id, account := range cfg.SimulatedAccounts {
 		workers.Go(func() {
 			ticker := time.NewTicker(250 * time.Millisecond)

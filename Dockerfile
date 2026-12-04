@@ -8,6 +8,7 @@ RUN CGO_ENABLED=0 go build -trimpath -o /gateway ./cmd/gateway && mkdir /seed-da
 
 FROM scratch
 WORKDIR /app
+COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --from=build /gateway /app/gateway
 COPY --chown=65532:65532 --from=build /seed-data /data
 USER 65532:65532

@@ -87,7 +87,9 @@ func putAccount(db *sql.DB, vault *security.Vault, update bool) http.HandlerFunc
 		var result sql.Result
 		if update {
 			result, err = db.ExecContext(ctx, `UPDATE exchange_accounts SET name=?,exchange=?,environment=?,enabled=?,
-    encrypted_credentials=?,updated_at=CURRENT_TIMESTAMP WHERE id=?`, input.Name, input.Exchange, input.Environment, input.Enabled, encrypted, input.ID)
+    encrypted_credentials=?,updated_at=CURRENT_TIMESTAMP WHERE id=?
+      AND NOT EXISTS (SELECT 1 FROM execution_tasks
+        WHERE account_id=exchange_accounts.id AND status IN ('processing','reconciling'))`, input.Name, input.Exchange, input.Environment, input.Enabled, encrypted, input.ID)
 		} else {
 			result, err = db.ExecContext(ctx, `INSERT INTO exchange_accounts (id,name,exchange,environment,enabled,encrypted_credentials)
     VALUES (?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING`, input.ID, input.Name, input.Exchange, input.Environment, input.Enabled, encrypted)
@@ -103,7 +105,14 @@ func putAccount(db *sql.DB, vault *security.Vault, update bool) http.HandlerFunc
 		}
 		if affected == 0 {
 			if update {
-				output(w, http.StatusNotFound, map[string]string{"code": "account_not_found"})
+				var exists bool
+				if err := db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM exchange_accounts WHERE id=?)", input.ID).Scan(&exists); err != nil {
+					unavailable(w)
+				} else if exists {
+					output(w, http.StatusConflict, map[string]string{"code": "account_has_active_tasks"})
+				} else {
+					output(w, http.StatusNotFound, map[string]string{"code": "account_not_found"})
+				}
 			} else {
 				output(w, http.StatusConflict, map[string]string{"code": "account_exists"})
 			}
