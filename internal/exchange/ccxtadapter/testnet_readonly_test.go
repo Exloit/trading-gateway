@@ -2,6 +2,8 @@ package ccxtadapter
 
 import (
 	"os"
+	"regexp"
+	"strings"
 	"testing"
 )
 
@@ -26,6 +28,17 @@ func TestSpotTestnetReadOnly(t *testing.T) {
 		t.Fatal("BTC/USDT spot market unavailable")
 	}
 	if _, err := adapter.GetBalance("USDT"); err != nil {
-		t.Fatal("signed sandbox balance query failed")
+		raw := err.Error()
+		// Report only allowlisted response metadata. Raw SDK errors may include credentials.
+		code := regexp.MustCompile(`(?i)(?:retCode|code)"?\s*[:=]\s*"?-?[0-9]+`).FindString(raw)
+		path := regexp.MustCompile(`/(?:api/v3|fapi/v[23]|v5/(?:account|user))/[A-Za-z-]+`).FindString(raw)
+		var reason string
+		for _, candidate := range []string{"signature", "timestamp", "permission", "invalid api", "authentication", "sandbox", "interface conversion", "unsupported"} {
+			if strings.Contains(strings.ToLower(raw), candidate) {
+				reason = candidate
+				break
+			}
+		}
+		t.Fatalf("signed sandbox balance query failed; API code=%q endpoint=%q category=%q", code, path, reason)
 	}
 }
