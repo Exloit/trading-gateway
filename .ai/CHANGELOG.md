@@ -18,3 +18,5 @@
 - 将 OKX 模拟盘现货 Worker 接到网关入口，持久化意图后提交，重启后只读核对，并按账户串行执行。新增 GitHub 产物本地验证记录。
 
 - 接入 Binance 和 Bybit 现货测试网 Worker。修复 Binance 现货亚型和 Bybit CCXT Go 签名请求头序列化，使用真实测试网凭证验证只读查询。
+
+- 增加测试网订单查询和持久化撤单。修复 Bybit 统一现货通过 Client Order ID 核对的路径，并完成两家测试网的真实现货订单验收。

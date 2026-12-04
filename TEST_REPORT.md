@@ -84,3 +84,19 @@ OKX 带 instId 的 Python HTTP 请求返回 403，改用 curl 读取公开市场
 首次 CCXT 适配器余额测试失败，直接签名 REST 请求成功。Binance 现货的默认亚型曾误设为线性永续，已改为只对永续设置。Bybit 签名的接收窗口在 CCXT Go v4.5.95 发送前被当作字符串指针格式化，适配层现将字符串指针还原为值。两家通过 [GitHub Actions 构建产物](https://github.com/Exloit/trading-gateway/actions/runs/47268130972) 的本地现货市场加载和签名余额验证。Bybit 接收窗口、现货市价买单与永续 ReduceOnly 的参数测试通过。
 
 同一云端运行的网关压缩包通过两层校验，本地所有业务包测试通过。OKX、Binance、Bybit 各自的 Worker 重启恢复子用例均通过。使用临时 SQLite 数据库启动新版 Linux 网关并配置两个测试网 Worker，模拟交易、去重、凭证加密及暂停恢复的进程冒烟通过。两个测试网的真实下单和撤单仍待验证。
+
+## Binance 与 Bybit 测试网现货端到端验收
+
+[GitHub Actions 47269665289](https://github.com/Exloit/trading-gateway/actions/runs/47269665289) 构建的网关和 CCXT 压缩包在本地通过内外层 SHA-256，全部下载的业务及适配器用例通过，六个公开市场探针通过。构建未在本机执行。
+
+- Binance、Bybit 均经 Webhook 验证限价买单挂单、市价买单和卖单成交；以交易所查询独立核对成交或撤单终态。
+- 两家限价挂单期间重启网关，重发同一信号均识别为重复，交易所订单 ID 保持不变。通过本地管理接口请求撤单，网关和交易所均确认取消。
+- 同一条告警在一个网关实例内分发至两家测试网，同一请求重发后数据库仍只有一条告警和两个路由任务，独立确认双方各一笔成交。
+- 原 Bybit 统一现货 FetchOrder 无法按原 Client Order ID 找回订单，改用 SDK 的 realtime 查询并在缺失时查询 history。实际限价撤单状态和市价成交状态均完成核对。
+- 新增撤单确认超时回归测试，重复请求落库幂等，Worker 向交易所尝试一次并通过查询确认终态。
+- Bybit 第一次市价卖出准备失败，未产生提交意图。将测试下单量降到可用余额和最小金额之间后成功成交。
+- 实际交易只使用 Binance Spot Testnet 和 Bybit Testnet。测试订单使用隔离的本地 SQLite 和有限测试金额，限价测试单均已取消。密钥与账户数据未进入仓库。
+
+### 完整项目仍待验收
+
+OKX 模拟盘需补齐凭证。三家交易所的 USDT 永续真实执行链路、远端部分成交和反转、实际资金环境联调、Docker 镜像及 macOS 运行验收尚未完成。Binance Spot Testnet 凭证仅验证了现货，期货联调需要对应环境的凭证。Bybit Testnet 的线性持仓只读查询已通过。

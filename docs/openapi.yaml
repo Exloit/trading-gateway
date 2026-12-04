@@ -218,6 +218,27 @@ paths:
         '403': {description: Loopback access required}
         '409': {description: Order is not open}
 
+  /api/v1/testnet-orders:
+    get:
+      summary: List testnet spot order intents and reconciliation status
+      parameters:
+        - {in: query, name: after, schema: {type: integer, minimum: 0}}
+        - {in: query, name: limit, schema: {type: integer, minimum: 1, maximum: 100}}
+      responses:
+        '200': {description: Testnet orders}
+        '401': {description: Invalid admin token}
+        '403': {description: Loopback access required}
+  /api/v1/testnet-orders/{id}/cancel:
+    post:
+      summary: Request cancellation of a testnet spot order
+      parameters:
+        - {in: path, name: id, required: true, schema: {type: integer, minimum: 1}, description: Testnet task ID}
+      responses:
+        '202': {description: Cancellation request recorded}
+        '401': {description: Invalid admin token}
+        '403': {description: Loopback access required}
+        '409': {description: Order is not open}
+
 components:
   securitySchemes:
     adminBearer:

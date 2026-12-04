@@ -5,3 +5,4 @@
 - GitHub Actions 运行 47255467891 的产物在本地校验通过，适配参数 2 项及公开市场 6 项通过，详见 TEST_REPORT.md。
 - GitHub Actions 运行 47257143424，下载后 SHA-256 及 16 项网关用例通过。真实进程模拟冒烟通过，参见 TEST_REPORT.md。
 - GitHub Actions 运行 47268130972 的适配器和网关产物在本地通过校验、业务包测试、三个测试环境 Worker 恢复用例及进程冒烟。Binance 与 Bybit 签名余额查询通过。
+- GitHub Actions 47269665289 的下载产物在本地通过 SHA-256、所有业务和适配器测试及六市场探针。Binance、Bybit 现货真实测试网下单、成交、撤单、重启和同一信号分发通过。

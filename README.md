@@ -81,3 +81,5 @@ tar -xzf ccxt-linux-amd64.tar.gz
 默认不开启远端 Worker。设置 `TG_OKX_SPOT_TESTNET_ACCOUNT` 可选定一个通过管理接口登记的账户，该账户必须启用且为 `exchange=okx`、`environment=testnet`，并使用 OKX Demo Trading 凭证。启动时也需提供独立的管理 Token 和已有的数据库主密钥。Binance Spot Testnet 和 Bybit Testnet 分别用 `TG_BINANCE_SPOT_TESTNET_ACCOUNT`、`TG_BYBIT_SPOT_TESTNET_ACCOUNT`，账户的交易所和测试环境必须匹配。为路由显式设置 `market: spot`、`symbols` 和正数的 `max_order_notional`。首轮支持现货买卖的市价单和限价单。
 
 任务在下单前写入提交意图。出现超时或重启时，只核对原 Client Order ID。仍有未确认的订单时，该账户暂停领取新任务，其他账户和本地模拟可继续。全局暂停期间仍核对已有订单。该 Worker 尚未使用交易所凭证实测。
+
+用本地管理 Token 调用 `GET /api/v1/testnet-orders` 查看远端现货订单意图及核对状态。对未终结的订单，调用 `POST /api/v1/testnet-orders/{task_id}/cancel`。HTTP 202 表示撤单请求已落库。Worker 确认原单仍然挂单后尝试撤单，再查询原单终态。若撤单结果未确认，继续查看订单状态；请求已标记尝试时，Worker 会继续核对原单。
