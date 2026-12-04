@@ -141,3 +141,9 @@ OKX 模拟盘需补齐凭证。三家交易所的 USDT 永续真实执行链路�
 ## Binance Spot Testnet 退役回归
 
 [GitHub Actions 47282643820](https://github.com/Exloit/trading-gateway/actions/runs/47282643820) 构建完成。Linux 下载产物的内外层 SHA-256 校验、七个业务测试程序、适配器测试、六个公开市场探针、本地网关模拟冒烟均通过。复跑 Binance Demo 和 Bybit Testnet 现货签名查询通过。设置旧启动变量后网关正常启动，旧变量不再启动远端 Worker。测试未执行额外交易。
+
+## 永续单信号反转
+
+使用 [GitHub Actions 47284568821](https://github.com/Exloit/trading-gateway/actions/runs/47284568821) 构建的产物，本地 SHA-256、七个业务测试程序及适配器测试均通过。模拟用例覆盖平仓提交超时后重启恢复、部分成交后撤单、交易所报告全量成交但仓位仍有剩余，以及确认空仓后只提交一次开仓。
+
+用本地网关向 Binance Demo 和 Bybit Testnet 的 BTCUSDT 单向全仓路由分别发送 `reverse_short` 和 `reverse_long` 的 JSON Webhook 请求。两家均完成多转空及空转多，签名查询确认每次有两笔不同订单，第一笔为 ReduceOnly。重复发送同一告警没有再下单。两家最终空仓、零挂单，杠杆恢复至测试前设置。联调从本机发出与 TradingView 格式一致的请求，TradingView 告警发送能力按官方文档核对。

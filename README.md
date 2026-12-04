@@ -86,10 +86,30 @@ tar -xzf ccxt-linux-amd64.tar.gz
 
 ### Bybit Testnet USDT 永续
 
-用 `TG_BYBIT_PERPETUAL_TESTNET_ACCOUNT` 选择启用的 Bybit 测试网账户。当前支持统一账户的单向持仓。配置 `market: usdt_perpetual`、显式 `symbols` 映射、`max_order_notional`、正数 `max_position`、1–5 倍 `leverage`，以及可选的 `margin_mode`（默认 `cross`）。网关核对交易所已有的杠杆和保证金模式，遇到不匹配时拒绝执行。下单数量为基础币单位，发送前按市场的合约乘数及步长转换。平仓订单使用 ReduceOnly。切换保证金模式、改变杠杆和单信号反转当前不由这个 Worker 执行。
+用 `TG_BYBIT_PERPETUAL_TESTNET_ACCOUNT` 选择启用的 Bybit 测试网账户。当前支持统一账户的单向持仓。配置 `market: usdt_perpetual`、显式 `symbols` 映射、`max_order_notional`、正数 `max_position`、1–5 倍 `leverage`，以及可选的 `margin_mode`（默认 `cross`）。网关核对交易所已有的杠杆和保证金模式，遇到不匹配时拒绝执行。下单数量为基础币单位，发送前按市场的合约乘数及步长转换。平仓订单使用 ReduceOnly。Worker 使用交易所已有的保证金模式和杠杆。
 
 ### Binance Demo 现货与 USDT 永续
 
 在 Binance Demo 创建 API Key，通过本地管理接口登记两个不同 ID 的 Binance 账户。两个账户可以使用同一把 Demo Key，均设置 `environment: testnet` 和 `network: demo`。用 `TG_BINANCE_SPOT_DEMO_ACCOUNT` 选择现货账户，用 `TG_BINANCE_PERPETUAL_DEMO_ACCOUNT` 选择 USDT 永续账户。现货使用 `demo-api.binance.com`，永续使用 `demo-fapi.binance.com`。
 
 现货设置 `market: spot`，永续设置 `market: usdt_perpetual`。永续采用单向持仓，风控配置与上节一致。从旧 Binance Spot Testnet 迁移时，先用原版本核对旧账户的未终结订单，再用新的 Demo 账户 ID 配置策略。
+
+### TradingView 永续反转信号
+
+Binance Demo 与 Bybit Testnet 的 USDT 永续接受 `reverse_short`（由多转空）和 `reverse_long`（由空转多）的市价告警。例子发送至 `/api/v1/webhook/{strategy_id}`：
+
+```json
+{
+  "secret": "策略专用 Webhook Secret",
+  "signal_id": "btc-4h-reverse-short-1764878400000",
+  "symbol": "BTC/USDT:USDT",
+  "action": "reverse_short",
+  "order_type": "market",
+  "quantity": "0.001",
+  "timestamp": "{{timenow}}"
+}
+```
+
+告警消息框里可使用 TradingView 的 `{{timenow}}` 时间占位符。Pine 自行调用 `alert()` 时，在代码里生成 UTC 时间和每次决策唯一的 `signal_id`，再发送整段 JSON。使用策略成交告警时，可以通过 `alert_message` 传出完整 JSON，并将告警消息设为 `{{strategy.order.alert_message}}`。同一事件选择一种告警触发方式。交易所 API 密钥只配置在网关。参见 [TradingView 告警文档](https://www.tradingview.com/pine-script-docs/concepts/alerts/)。
+
+反转先按远端仓位提交全量 ReduceOnly 平仓，随后通过交易所查询确认全部成交。第二个任务重新检查仓位为零、余额和风控，并为反向开仓分配另一个 Client Order ID。按信号数量路由时，`quantity` 表示新仓的基础币数量。平仓取消、未确认成交、有剩余仓位、信号过期或风控失败，都会阻止开仓。暂停期间可以核对已提交的平仓订单，开仓任务须等到恢复且信号仍有效。空仓时直接使用 `open_long` 或 `open_short`。

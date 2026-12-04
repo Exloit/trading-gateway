@@ -26,3 +26,5 @@
 - 接入 Binance Demo 现货和 USDT 永续。账户的 `network` 将 Demo 与旧 Spot Testnet 隔离。永续市价风控通过 Demo 盘口获取买一与卖一。
 
 - 退役 Binance Spot Testnet 专用 Worker，现货签名验收改用 Binance Demo。历史账户和订单记录可查。
+
+- Binance Demo 与 Bybit Testnet 永续支持市价单信号反转。平仓与开仓分别持久化，只有确认全量平仓并重新核对空仓后才提交开仓。
