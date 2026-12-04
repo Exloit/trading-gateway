@@ -320,6 +320,10 @@ components:
               quantity_value: {type: string}
               max_order_notional: {type: string}
               max_position: {type: string}
+              margin_budget_only:
+                type: boolean
+                default: false
+                description: Bybit live USDT perpetual opt-in. Allows omitted notional and position caps, and requires percentage sizing to open.
               leverage: {type: integer, minimum: 0, maximum: 125}
               margin_mode: {type: string, enum: [cross, isolated]}
               symbols:

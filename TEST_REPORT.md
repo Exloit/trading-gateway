@@ -185,3 +185,7 @@ OKX 模拟盘需补齐凭证。三家交易所的 USDT 永续真实执行链路�
 ## Webhook 百分比下单和全平
 
 [GitHub Actions 47340931789](https://github.com/Exloit/trading-gateway/actions/runs/47340931789) 产物通过本地校验和业务及适配器回归。部署后通过本机 curl 对 Bybit Testnet 和 Binance Demo 永续发出百分比开仓告警，以小比例约束测试名义金额。Bybit 用 `quantity_percent: "100"` 全平，Binance 省略数量全平。每笔订单经交易所独立确认，重发去重，四条飞书通知均得到回执。两家最终空仓且无挂单，网关恢复暂停，实盘禁用。
+
+## Bybit 实盘按保证金预算与 HTTPS 入口
+
+[GitHub Actions 47378864057](https://github.com/Exloit/trading-gateway/actions/runs/47378864057) 产物通过本地校验、测试程序和适配器回归。模拟用例确认 Bybit 实盘永续可按 100% 保证金预算计算、全量只减仓平仓，且其他环境不能使用此例外。部署后验证公网 TLS、禁用策略返回 401、管理接口返回 404，以及既有 WebSocket 入口通过 Nginx 返回 101。实盘策略暂以 1 倍配置保持禁用，未提交实盘订单。
