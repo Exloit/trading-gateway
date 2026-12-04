@@ -28,15 +28,16 @@ type Sizing struct {
 	// Position is the signed base-unit position before executing this order.
 	Position decimal.Decimal
 	// Available is quote balance for buys and perpetuals, base balance for spot sells.
-	Available       decimal.Decimal
-	Leverage        decimal.Decimal
-	ContractSize    decimal.Decimal
-	AmountStep      decimal.Decimal
-	MinimumAmount   decimal.Decimal
-	MaximumAmount   decimal.Decimal
-	MinimumNotional decimal.Decimal
-	MaximumNotional decimal.Decimal
-	MaximumPosition decimal.Decimal
+	Available        decimal.Decimal
+	Leverage         decimal.Decimal
+	ContractSize     decimal.Decimal
+	AmountStep       decimal.Decimal
+	MinimumAmount    decimal.Decimal
+	MaximumAmount    decimal.Decimal
+	MinimumNotional  decimal.Decimal
+	MaximumNotional  decimal.Decimal
+	MarginBudgetOnly bool
+	MaximumPosition  decimal.Decimal
 }
 
 type Sized struct {
@@ -81,9 +82,12 @@ func ResolveQuantity(routeMode, routeValue, quantity, percent string, reduceOnly
 
 // Size converts a route's quantity mode into a validated exchange order amount.
 func Size(in Sizing) (Sized, error) {
-	if !in.Price.IsPositive() || !in.MaximumNotional.IsPositive() || !in.AmountStep.IsPositive() ||
+	if !in.Price.IsPositive() || (in.MaximumNotional.IsNegative() || (!in.MarginBudgetOnly && !in.MaximumNotional.IsPositive())) || !in.AmountStep.IsPositive() ||
 		in.Available.IsNegative() || in.MaximumPosition.IsNegative() || (in.Side != "buy" && in.Side != "sell") {
 		return Sized{}, errors.New("invalid market or safety limits")
+	}
+	if in.MarginBudgetOnly && (!in.Perpetual || (!in.ReduceOnly && in.Mode != BalancePercent)) {
+		return Sized{}, errors.New("margin budget only requires percentage perpetual opening")
 	}
 	leverage, contract := decimal.NewFromInt(1), decimal.NewFromInt(1)
 	if in.Perpetual {
@@ -139,7 +143,7 @@ func Size(in Sizing) (Sized, error) {
 	notional := base.Mul(in.Price)
 	if !amount.IsPositive() || amount.LessThan(in.MinimumAmount) ||
 		(in.MaximumAmount.IsPositive() && amount.GreaterThan(in.MaximumAmount)) ||
-		notional.LessThan(in.MinimumNotional) || notional.GreaterThan(in.MaximumNotional) {
+		notional.LessThan(in.MinimumNotional) || (in.MaximumNotional.IsPositive() && notional.GreaterThan(in.MaximumNotional)) {
 		return Sized{}, errors.New("order is outside amount or notional limits")
 	}
 	next := in.Position.Add(base.Mul(direction))

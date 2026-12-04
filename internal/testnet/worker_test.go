@@ -275,3 +275,35 @@ func TestRemoteLeverageCapIsOptional(t *testing.T) {
 		t.Fatal("enabled cap accepted 20x")
 	}
 }
+
+type bybitBudgetVenue struct{ reversalVenue }
+
+func (v *bybitBudgetVenue) GetPosition(string) (exchange.Position, error) {
+	return exchange.Position{BaseQuantity: v.position, MarginMode: "cross", Leverage: decimal.NewFromInt(1)}, nil
+}
+
+func TestMarginBudgetOnlyIsScopedToBybitLive(t *testing.T) {
+	const symbol = "BTC/USDT:USDT"
+	route := webhook.Binding{Market: "usdt_perpetual", Symbols: map[string]string{symbol: symbol}, Leverage: 1, MarginBudgetOnly: true}
+	open := alert{Symbol: symbol, Action: "open_long", Type: "market", QuantityPercent: "100"}
+	bybitLive := NewLive(nil, "example", "bybit", true, false, nil)
+	venue := &bybitBudgetVenue{}
+	req, err := bybitLive.prepare(venue, open, route, false)
+	if err != nil || !req.Amount.Equal(decimal.NewFromInt(10)) {
+		t.Fatalf("100%% budget: request=%+v err=%v", req, err)
+	}
+	if _, err := NewBybitPerpetual(nil, "example", nil).prepare(venue, open, route, false); err == nil {
+		t.Fatal("testnet accepted live-only margin budget mode")
+	}
+	if _, err := NewLive(nil, "example", "binance", true, false, nil).prepare(venue, open, route, false); err == nil {
+		t.Fatal("another exchange accepted the Bybit opt-in")
+	}
+	if _, err := bybitLive.prepare(venue, alert{Symbol: symbol, Action: "open_long", Type: "market", Quantity: "11"}, route, false); err == nil {
+		t.Fatal("fixed amount bypassed percentage sizing")
+	}
+	venue.position = decimal.NewFromInt(10)
+	req, err = bybitLive.prepare(venue, alert{Symbol: symbol, Action: "close_long", Type: "market"}, route, false)
+	if err != nil || !req.ReduceOnly || !req.Amount.Equal(venue.position) {
+		t.Fatalf("full close: request=%+v err=%v", req, err)
+	}
+}

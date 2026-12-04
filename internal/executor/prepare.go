@@ -30,6 +30,7 @@ type Preparation struct {
 	AllowHedgeMode          bool
 	MarginMode              string
 	MaxNotional             decimal.Decimal
+	MarginBudgetOnly        bool
 	MaxPosition             decimal.Decimal
 }
 
@@ -119,7 +120,7 @@ func Prepare(venue MarketVenue, in Preparation) (exchange.OrderRequest, error) {
 	sized, err := Size(Sizing{
 		Mode: in.Mode, Side: side, Perpetual: in.Perpetual, ReduceOnly: reduce, Value: value, Price: executionPrice,
 		Available: available, Position: position, Leverage: decimal.NewFromInt(in.Leverage), ContractSize: instrument.ContractSize,
-		AmountStep: instrument.AmountStep, MinimumAmount: instrument.MinimumAmount, MaximumAmount: instrument.MaximumAmount,
+		AmountStep: instrument.AmountStep, MinimumAmount: instrument.MinimumAmount, MaximumAmount: instrument.MaximumAmount, MarginBudgetOnly: in.MarginBudgetOnly,
 		MinimumNotional: instrument.MinimumNotional, MaximumNotional: in.MaxNotional, MaximumPosition: in.MaxPosition,
 	})
 	if err != nil {

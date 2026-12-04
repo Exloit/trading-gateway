@@ -26,6 +26,7 @@ type Binding struct {
 	QuantityMode     string            `yaml:"quantity_mode,omitempty" json:"quantity_mode,omitempty"`
 	QuantityValue    string            `yaml:"quantity_value,omitempty" json:"quantity_value,omitempty"`
 	MaxOrderNotional string            `yaml:"max_order_notional,omitempty" json:"max_order_notional,omitempty"`
+	MarginBudgetOnly bool              `yaml:"margin_budget_only,omitempty" json:"margin_budget_only,omitempty"`
 	MaxPosition      string            `yaml:"max_position,omitempty" json:"max_position,omitempty"`
 	MarginMode       string            `yaml:"margin_mode,omitempty" json:"margin_mode,omitempty"`
 	Leverage         int64             `yaml:"leverage,omitempty" json:"leverage,omitempty"`

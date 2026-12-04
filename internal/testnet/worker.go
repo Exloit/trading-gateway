@@ -191,9 +191,17 @@ func (w *Worker) prepare(venue Venue, input alert, route webhook.Binding, requir
 	if !ok {
 		return exchange.OrderRequest{}, errors.New("no explicit spot symbol mapping")
 	}
-	limit, err := decimal.NewFromString(route.MaxOrderNotional)
-	if err != nil || !limit.IsPositive() {
-		return exchange.OrderRequest{}, errors.New("positive spot notional limit required")
+	marginBudgetOnly := route.MarginBudgetOnly
+	if marginBudgetOnly && (w.environment != "live" || w.exchange != "bybit" || route.Market != "usdt_perpetual") {
+		return exchange.OrderRequest{}, errors.New("margin budget only requires a Bybit live perpetual route")
+	}
+	limit := decimal.Zero
+	if route.MaxOrderNotional != "" || !marginBudgetOnly {
+		var err error
+		limit, err = decimal.NewFromString(route.MaxOrderNotional)
+		if err != nil || !limit.IsPositive() {
+			return exchange.OrderRequest{}, errors.New("positive order notional limit required")
+		}
 	}
 	reduceOnly := input.Action == "close_long" || input.Action == "close_short"
 	mode, value, err := executor.ResolveQuantity(route.QuantityMode, route.QuantityValue, input.Quantity, input.QuantityPercent, reduceOnly)
@@ -219,11 +227,11 @@ func (w *Worker) prepare(venue Venue, input alert, route webhook.Binding, requir
 	if perpetual && marginMode == "" {
 		marginMode = "cross"
 	}
-	if perpetual && !maxPosition.IsPositive() {
+	if perpetual && !marginBudgetOnly && !maxPosition.IsPositive() {
 		return exchange.OrderRequest{}, errors.New("positive perpetual position limit required")
 	}
 	return executor.Prepare(venue, executor.Preparation{Symbol: symbol, Action: input.Action, Type: input.Type,
-		Price: price, Mode: mode, Value: value, MaxNotional: limit, MaxPosition: maxPosition,
+		Price: price, Mode: mode, Value: value, MaxNotional: limit, MaxPosition: maxPosition, MarginBudgetOnly: marginBudgetOnly,
 		Perpetual: perpetual, Leverage: route.Leverage, MaxLeverage: w.maxLeverage, MarginMode: marginMode,
 		VerifyPerpetualSettings: perpetual, RequireFlat: requireFlat, AllowHedgeMode: w.portfolioMargin})
 }

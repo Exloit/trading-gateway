@@ -23,6 +23,9 @@ func ValidateStrategy(id string, secret string, bindings []Binding, keepSecret b
 			return fmt.Errorf("invalid or duplicate binding %q", b.ID)
 		}
 		seen[b.ID] = true
+		if b.MarginBudgetOnly && b.Market != "usdt_perpetual" {
+			return errors.New("margin budget only requires a USDT perpetual route")
+		}
 		if b.MarginMode != "" && (b.Market != "usdt_perpetual" || (b.MarginMode != "cross" && b.MarginMode != "isolated")) {
 			return errors.New("invalid binding margin mode")
 		}
