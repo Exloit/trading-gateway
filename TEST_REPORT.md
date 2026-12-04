@@ -72,3 +72,15 @@ OKX 带 instId 的 Python HTTP 请求返回 403，改用 curl 读取公开市场
 - [Worker 版本](https://github.com/Exloit/trading-gateway/actions/runs/47257143424) 在 GitHub Actions 编译下载后通过内外层 SHA-256 校验，本地网关测试程序内 16 项测试通过。
 - 模拟交易所接收一次订单后模拟超时和关闭。重新打开 SQLite、重建 Worker 后，以原 Client Order ID 完成一次只读核对，提交次数仍为一次。另验证未显式映射的交易对被拒绝。
 - 新版 Linux 二进制在默认配置及指定禁用的模拟盘账户配置下均通过实际进程冒烟。测试覆盖模拟成交、余额、去重、凭证加密及暂停恢复。未连接任何交易所私有接口或发出订单。
+
+## Binance 与 Bybit 测试网只读联调
+
+在本地 Ubuntu 使用测试网凭证直接发起签名 GET 请求。Binance Spot Testnet 的服务器时间和现货账户查询均返回 HTTP 200，账户可交易。Bybit Testnet 的 API 密钥鉴权和统一账户钱包查询均返回 HTTP 200、retCode 0。验收覆盖测试网网络和凭证鉴权。未执行下单、撤单或通过网关 Worker 调用交易所。本节不包含密钥、签名、账户标识或余额明细。
+
+## Binance 与 Bybit 现货 Worker 接入
+
+通过独立的账户环境变量启用 Binance、Bybit 或 OKX 现货测试网 Worker，任务领取必须同时匹配账户 ID、交易所、测试环境和现货市场。共享订单意图与核对流程。
+
+首次 CCXT 适配器余额测试失败，直接签名 REST 请求成功。Binance 现货的默认亚型曾误设为线性永续，已改为只对永续设置。Bybit 签名的接收窗口在 CCXT Go v4.5.95 发送前被当作字符串指针格式化，适配层现将字符串指针还原为值。两家通过 [GitHub Actions 构建产物](https://github.com/Exloit/trading-gateway/actions/runs/47268130972) 的本地现货市场加载和签名余额验证。Bybit 接收窗口、现货市价买单与永续 ReduceOnly 的参数测试通过。
+
+同一云端运行的网关压缩包通过两层校验，本地所有业务包测试通过。OKX、Binance、Bybit 各自的 Worker 重启恢复子用例均通过。使用临时 SQLite 数据库启动新版 Linux 网关并配置两个测试网 Worker，模拟交易、去重、凭证加密及暂停恢复的进程冒烟通过。两个测试网的真实下单和撤单仍待验证。

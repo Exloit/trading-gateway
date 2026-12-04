@@ -4,3 +4,4 @@
 - 2026-12-04，Webhook、本地模拟和提交意图。测试范围、覆盖率和二进制构建结果详见 [TEST_REPORT.md](../../TEST_REPORT.md)。
 - GitHub Actions 运行 47255467891 的产物在本地校验通过，适配参数 2 项及公开市场 6 项通过，详见 TEST_REPORT.md。
 - GitHub Actions 运行 47257143424，下载后 SHA-256 及 16 项网关用例通过。真实进程模拟冒烟通过，参见 TEST_REPORT.md。
+- GitHub Actions 运行 47268130972 的适配器和网关产物在本地通过校验、业务包测试、三个测试环境 Worker 恢复用例及进程冒烟。Binance 与 Bybit 签名余额查询通过。
