@@ -6,3 +6,4 @@
 - GitHub Actions 运行 47257143424，下载后 SHA-256 及 16 项网关用例通过。真实进程模拟冒烟通过，参见 TEST_REPORT.md。
 - GitHub Actions 运行 47268130972 的适配器和网关产物在本地通过校验、业务包测试、三个测试环境 Worker 恢复用例及进程冒烟。Binance 与 Bybit 签名余额查询通过。
 - GitHub Actions 47269665289 的下载产物在本地通过 SHA-256、所有业务和适配器测试及六市场探针。Binance、Bybit 现货真实测试网下单、成交、撤单、重启和同一信号分发通过。
+- Bybit BTCUSDT Testnet 永续使用 GitHub Actions 47276384045 构建产物完成本地业务回归及真实测试网开平、撤单和风控。47277191519 产物通过部分成交后撤单超时模拟和全量网关测试。详见 TEST_REPORT.md。

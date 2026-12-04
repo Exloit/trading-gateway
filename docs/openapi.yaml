@@ -280,6 +280,7 @@ components:
               max_order_notional: {type: string}
               max_position: {type: string}
               leverage: {type: integer, minimum: 0, maximum: 125}
+              margin_mode: {type: string, enum: [cross, isolated]}
               symbols:
                 type: object
                 additionalProperties: {type: string}

@@ -83,3 +83,7 @@ tar -xzf ccxt-linux-amd64.tar.gz
 任务在下单前写入提交意图。出现超时或重启时，只核对原 Client Order ID。仍有未确认的订单时，该账户暂停领取新任务，其他账户和本地模拟可继续。全局暂停期间仍核对已有订单。该 Worker 尚未使用交易所凭证实测。
 
 用本地管理 Token 调用 `GET /api/v1/testnet-orders` 查看远端现货订单意图及核对状态。对未终结的订单，调用 `POST /api/v1/testnet-orders/{task_id}/cancel`。HTTP 202 表示撤单请求已落库。Worker 确认原单仍然挂单后尝试撤单，再查询原单终态。若撤单结果未确认，继续查看订单状态；请求已标记尝试时，Worker 会继续核对原单。
+
+### Bybit Testnet USDT 永续
+
+用 `TG_BYBIT_PERPETUAL_TESTNET_ACCOUNT` 选择启用的 Bybit 测试网账户。当前支持统一账户的单向持仓。配置 `market: usdt_perpetual`、显式 `symbols` 映射、`max_order_notional`、正数 `max_position`、1–5 倍 `leverage`，以及可选的 `margin_mode`（默认 `cross`）。网关核对交易所已有的杠杆和保证金模式，遇到不匹配时拒绝执行。下单数量为基础币单位，发送前按市场的合约乘数及步长转换。平仓订单使用 ReduceOnly。切换保证金模式、改变杠杆和单信号反转当前不由这个 Worker 执行。
