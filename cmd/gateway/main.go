@@ -78,15 +78,28 @@ func run(ctx context.Context, logger *slog.Logger, backup string) error {
 			return err
 		}
 	}
-	var demoWorker *testnet.Worker
-	if account := os.Getenv("TG_OKX_SPOT_TESTNET_ACCOUNT"); account != "" {
+	var demoWorkers []*testnet.Worker
+	selected := make(map[string]bool)
+	for _, entry := range []struct{ venue, variable string }{
+		{"okx", "TG_OKX_SPOT_TESTNET_ACCOUNT"},
+		{"binance", "TG_BINANCE_SPOT_TESTNET_ACCOUNT"},
+		{"bybit", "TG_BYBIT_SPOT_TESTNET_ACCOUNT"},
+	} {
+		account := os.Getenv(entry.variable)
+		if account == "" {
+			continue
+		}
 		if vault == nil || cfg.AdminToken == "" || !regexp.MustCompile(`^[A-Za-z0-9_.-]{1,128}$`).MatchString(account) {
-			return errors.New("OKX demo worker requires valid account ID, admin token and master key")
+			return errors.New("testnet worker requires valid account ID, admin token and master key")
 		}
 		if _, exists := cfg.SimulatedAccounts[account]; exists {
-			return errors.New("OKX demo account ID conflicts with a simulated account")
+			return errors.New("testnet account ID conflicts with a simulated account")
 		}
-		demoWorker = testnet.New(db, account, func(encrypted []byte) (testnet.Venue, error) {
+		if selected[account] {
+			return errors.New("testnet account configured for multiple exchanges")
+		}
+		selected[account] = true
+		demoWorkers = append(demoWorkers, testnet.New(db, account, entry.venue, func(encrypted []byte) (testnet.Venue, error) {
 			cleartext, err := vault.Open(account, encrypted)
 			if err != nil {
 				return nil, errors.New("could not decrypt demo credentials")
@@ -100,7 +113,7 @@ func run(ctx context.Context, logger *slog.Logger, backup string) error {
 			if err := json.Unmarshal(cleartext, &entry); err != nil {
 				return nil, errors.New("invalid stored demo credentials")
 			}
-			venue, err := ccxtadapter.New("okx", false, "testnet", ccxtadapter.Credentials{Key: entry.Key, Secret: entry.Secret, Passphrase: entry.Passphrase})
+			venue, err := ccxtadapter.New(entry.venue, false, "testnet", ccxtadapter.Credentials{Key: entry.Key, Secret: entry.Secret, Passphrase: entry.Passphrase})
 			if err != nil {
 				return nil, err
 			}
@@ -108,7 +121,7 @@ func run(ctx context.Context, logger *slog.Logger, backup string) error {
 				return nil, err
 			}
 			return venue, nil
-		})
+		}))
 	}
 	api.Register(mux, db, cfg.AdminToken, vault)
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
@@ -128,7 +141,7 @@ func run(ctx context.Context, logger *slog.Logger, backup string) error {
 	}
 	workerCtx, stopWorker := context.WithCancel(ctx)
 	var workers sync.WaitGroup
-	if demoWorker != nil {
+	for _, demoWorker := range demoWorkers {
 		workers.Go(func() {
 			ticker := time.NewTicker(3 * time.Second)
 			defer ticker.Stop()
@@ -138,7 +151,7 @@ func run(ctx context.Context, logger *slog.Logger, backup string) error {
 					return
 				case <-ticker.C:
 					if err := demoWorker.Tick(workerCtx); err != nil && workerCtx.Err() == nil {
-						logger.Error("OKX demo worker could not advance")
+						logger.Error("spot testnet worker could not advance")
 					}
 				}
 			}

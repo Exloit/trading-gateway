@@ -68,7 +68,7 @@ func TestWorkerReopensDatabaseAndOnlyReconcilesOriginalIntent(t *testing.T) {
 	defer cancel()
 	venue := &venueStub{cancel: cancel}
 	factory := func([]byte) (Venue, error) { return venue, nil }
-	worker := New(db, "demo", factory)
+	worker := New(db, "demo", "okx", factory)
 	if err := worker.Tick(old); !errors.Is(err, context.Canceled) {
 		t.Fatalf("interrupted worker = %v", err)
 	}
@@ -80,7 +80,7 @@ func TestWorkerReopensDatabaseAndOnlyReconcilesOriginalIntent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	worker = New(db, "demo", factory)
+	worker = New(db, "demo", "okx", factory)
 	if err := worker.Tick(ctx); err != nil {
 		t.Fatal(err)
 	}

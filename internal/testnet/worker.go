@@ -23,20 +23,21 @@ type Venue interface {
 type Worker struct {
 	db        *sql.DB
 	accountID string
+	exchange  string
 	connect   func([]byte) (Venue, error)
 	encrypted []byte
 	venue     Venue
 }
 
-// New creates a worker for one OKX demo spot account. Tick is called serially.
-func New(db *sql.DB, accountID string, connect func([]byte) (Venue, error)) *Worker {
-	return &Worker{db: db, accountID: accountID, connect: connect}
+// New creates a worker for one explicitly configured testnet spot account. Tick is called serially.
+func New(db *sql.DB, accountID, exchange string, connect func([]byte) (Venue, error)) *Worker {
+	return &Worker{db: db, accountID: accountID, exchange: exchange, connect: connect}
 }
 
 func (w *Worker) client(ctx context.Context) (Venue, error) {
 	var ciphertext []byte
 	err := w.db.QueryRowContext(ctx, `SELECT encrypted_credentials FROM exchange_accounts
-  WHERE id=? AND exchange='okx' AND environment='testnet' AND enabled=1`, w.accountID).Scan(&ciphertext)
+  WHERE id=? AND exchange=? AND environment='testnet' AND enabled=1`, w.accountID, w.exchange).Scan(&ciphertext)
 	if err != nil {
 		return nil, err
 	}
@@ -70,7 +71,7 @@ func (w *Worker) Tick(ctx context.Context) error {
 		return err
 	}
 
-	lease, err := storage.ClaimTestnetSpot(ctx, w.db, time.Now(), time.Minute, w.accountID)
+	lease, err := storage.ClaimTestnetSpot(ctx, w.db, time.Now(), time.Minute, w.accountID, w.exchange)
 	if errors.Is(err, storage.ErrQueueEmpty) {
 		return nil
 	}
