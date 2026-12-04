@@ -19,19 +19,21 @@ type Position struct {
 	BaseQuantity decimal.Decimal
 	MarginMode   string
 	Hedged       bool
+	HedgeMode    bool
 	Leverage     decimal.Decimal
 }
 
 type OrderRequest struct {
-	Symbol     string
-	Side       string
-	Type       string
-	ClientID   string
-	Amount     decimal.Decimal
-	Price      decimal.Decimal
-	QuoteCost  decimal.Decimal
-	ReduceOnly bool
-	MarginMode string
+	Symbol       string
+	Side         string
+	Type         string
+	ClientID     string
+	Amount       decimal.Decimal
+	Price        decimal.Decimal
+	QuoteCost    decimal.Decimal
+	ReduceOnly   bool
+	PositionSide string
+	MarginMode   string
 }
 
 type Order struct {

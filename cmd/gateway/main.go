@@ -80,21 +80,23 @@ func run(ctx context.Context, logger *slog.Logger, backup string) error {
 	}
 	var exchangeWorkers []*testnet.Worker
 	selected := make(map[string]bool)
-	liveAccounts := make(map[string]string)
+	liveAccounts := make(map[string]api.LiveAccount)
 	liveEnabled := os.Getenv("TG_ENABLE_LIVE_TRADING") == "true"
 	for _, entry := range []struct {
 		venue, variable, environment string
 		perpetual                    bool
+		portfolioMargin              bool
 	}{
-		{"okx", "TG_OKX_SPOT_TESTNET_ACCOUNT", "testnet", false},
-		{"bybit", "TG_BYBIT_SPOT_TESTNET_ACCOUNT", "testnet", false},
-		{"bybit", "TG_BYBIT_PERPETUAL_TESTNET_ACCOUNT", "testnet", true},
-		{"binance", "TG_BINANCE_SPOT_DEMO_ACCOUNT", "demo", false},
-		{"binance", "TG_BINANCE_PERPETUAL_DEMO_ACCOUNT", "demo", true},
-		{"binance", "TG_BINANCE_SPOT_LIVE_ACCOUNT", "live", false},
-		{"binance", "TG_BINANCE_PERPETUAL_LIVE_ACCOUNT", "live", true},
-		{"bybit", "TG_BYBIT_SPOT_LIVE_ACCOUNT", "live", false},
-		{"bybit", "TG_BYBIT_PERPETUAL_LIVE_ACCOUNT", "live", true},
+		{"okx", "TG_OKX_SPOT_TESTNET_ACCOUNT", "testnet", false, false},
+		{"bybit", "TG_BYBIT_SPOT_TESTNET_ACCOUNT", "testnet", false, false},
+		{"bybit", "TG_BYBIT_PERPETUAL_TESTNET_ACCOUNT", "testnet", true, false},
+		{"binance", "TG_BINANCE_SPOT_DEMO_ACCOUNT", "demo", false, false},
+		{"binance", "TG_BINANCE_PERPETUAL_DEMO_ACCOUNT", "demo", true, false},
+		{"binance", "TG_BINANCE_SPOT_LIVE_ACCOUNT", "live", false, false},
+		{"binance", "TG_BINANCE_PERPETUAL_LIVE_ACCOUNT", "live", true, false},
+		{"binance", "TG_BINANCE_PERPETUAL_PM_LIVE_ACCOUNT", "live", true, true},
+		{"bybit", "TG_BYBIT_SPOT_LIVE_ACCOUNT", "live", false, false},
+		{"bybit", "TG_BYBIT_PERPETUAL_LIVE_ACCOUNT", "live", true, false},
 	} {
 		account := os.Getenv(entry.variable)
 		if account == "" {
@@ -127,7 +129,11 @@ func run(ctx context.Context, logger *slog.Logger, backup string) error {
 			if err := json.Unmarshal(cleartext, &credentials); err != nil {
 				return nil, errors.New("invalid stored exchange credentials")
 			}
-			venue, err := ccxtadapter.New(entry.venue, entry.perpetual, entry.environment, ccxtadapter.Credentials{Key: credentials.Key, Secret: credentials.Secret, Passphrase: credentials.Passphrase})
+			adapterEnvironment := entry.environment
+			if entry.portfolioMargin {
+				adapterEnvironment = "live_pm"
+			}
+			venue, err := ccxtadapter.New(entry.venue, entry.perpetual, adapterEnvironment, ccxtadapter.Credentials{Key: credentials.Key, Secret: credentials.Secret, Passphrase: credentials.Passphrase})
 			if err != nil {
 				return nil, err
 			}
@@ -137,8 +143,8 @@ func run(ctx context.Context, logger *slog.Logger, backup string) error {
 			return venue, nil
 		}
 		if entry.environment == "live" {
-			liveAccounts[account] = entry.venue
-			exchangeWorkers = append(exchangeWorkers, testnet.NewLive(db, account, entry.venue, entry.perpetual, connect))
+			liveAccounts[account] = api.LiveAccount{Exchange: entry.venue, PortfolioMargin: entry.portfolioMargin}
+			exchangeWorkers = append(exchangeWorkers, testnet.NewLive(db, account, entry.venue, entry.perpetual, entry.portfolioMargin, connect))
 		} else if entry.environment == "demo" {
 			exchangeWorkers = append(exchangeWorkers, testnet.NewBinanceDemo(db, account, entry.perpetual, connect))
 		} else if entry.perpetual {

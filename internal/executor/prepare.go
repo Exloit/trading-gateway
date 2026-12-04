@@ -27,6 +27,7 @@ type Preparation struct {
 	MaxLeverage             int64
 	VerifyPerpetualSettings bool
 	RequireFlat             bool
+	AllowHedgeMode          bool
 	MarginMode              string
 	MaxNotional             decimal.Decimal
 	MaxPosition             decimal.Decimal
@@ -66,13 +67,16 @@ func Prepare(venue MarketVenue, in Preparation) (exchange.OrderRequest, error) {
 		return exchange.OrderRequest{}, errors.New("unsupported order type")
 	}
 	var position, available decimal.Decimal
+	var positionSide string
 	if in.Perpetual {
 		if in.Leverage < 1 || in.MaxLeverage < in.Leverage || (in.MarginMode != "cross" && in.MarginMode != "isolated") {
 			return exchange.OrderRequest{}, errors.New("invalid leverage or margin mode")
 		}
-		oneWay, err := venue.OneWay(in.Symbol)
-		if err != nil || !oneWay {
-			return exchange.OrderRequest{}, errors.New("could not confirm one-way position mode")
+		if !in.AllowHedgeMode {
+			oneWay, err := venue.OneWay(in.Symbol)
+			if err != nil || !oneWay {
+				return exchange.OrderRequest{}, errors.New("could not confirm one-way position mode")
+			}
 		}
 		p, err := venue.GetPosition(in.Symbol)
 		if err != nil {
@@ -85,6 +89,12 @@ func Prepare(venue MarketVenue, in Preparation) (exchange.OrderRequest, error) {
 			return exchange.OrderRequest{}, errors.New("position or margin mode does not match route")
 		}
 		position = p.BaseQuantity
+		if p.HedgeMode && in.AllowHedgeMode {
+			positionSide = "SHORT"
+			if (side == "buy") != reduce {
+				positionSide = "LONG"
+			}
+		}
 		if in.RequireFlat && !position.IsZero() {
 			return exchange.OrderRequest{}, errors.New("reversal requires a flat position")
 		}
@@ -116,7 +126,7 @@ func Prepare(venue MarketVenue, in Preparation) (exchange.OrderRequest, error) {
 		return exchange.OrderRequest{}, err
 	}
 	request := exchange.OrderRequest{Symbol: in.Symbol, Side: side, Type: in.Type, Amount: sized.Amount,
-		ReduceOnly: reduce, MarginMode: in.MarginMode}
+		ReduceOnly: reduce, MarginMode: in.MarginMode, PositionSide: positionSide}
 	if in.Type == "limit" {
 		request.Price = in.Price
 	}

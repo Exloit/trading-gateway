@@ -33,12 +33,13 @@ type Credentials struct {
 }
 
 type Adapter struct {
-	client        sdk
-	venue         string
-	perpetual     bool
-	authenticated bool
-	mu            sync.Mutex
-	markets       map[string]ccxt.MarketInterface
+	client          sdk
+	venue           string
+	perpetual       bool
+	authenticated   bool
+	portfolioMargin bool
+	mu              sync.Mutex
+	markets         map[string]ccxt.MarketInterface
 }
 
 func New(venue string, perpetual bool, environment string, creds Credentials) (*Adapter, error) {
@@ -47,6 +48,10 @@ func New(venue string, perpetual bool, environment string, creds Credentials) (*
 	case "demo":
 		if venue != "binance" {
 			return nil, errors.New("unsupported exchange demo environment")
+		}
+	case "live_pm":
+		if venue != "binance" || !perpetual {
+			return nil, errors.New("portfolio margin requires Binance USDT perpetual")
 		}
 	case "live":
 		if venue != "binance" && venue != "bybit" {
@@ -106,7 +111,14 @@ func New(venue string, perpetual bool, environment string, creds Credentials) (*
 	default:
 		return nil, errors.New("unsupported exchange")
 	}
-	if environment == "live" {
+	if environment == "live_pm" {
+		if err := validateAPIURLs(client.(*ccxt.Binanceusdm).Urls, map[string]string{
+			"papi":       "https://papi.binance.com/papi/v1",
+			"fapiPublic": "https://fapi.binance.com/fapi/v1",
+		}); err != nil {
+			return nil, err
+		}
+	} else if environment == "live" {
 		if err := validateLiveURLs(client); err != nil {
 			return nil, err
 		}
@@ -115,7 +127,7 @@ func New(venue string, perpetual bool, environment string, creds Credentials) (*
 			return nil, err
 		}
 	}
-	return &Adapter{client: client, venue: venue, perpetual: perpetual, authenticated: authenticated}, nil
+	return &Adapter{client: client, venue: venue, perpetual: perpetual, authenticated: authenticated, portfolioMargin: environment == "live_pm"}, nil
 }
 
 func sandbox(client sdk, demo bool) (err error) {
@@ -225,6 +237,9 @@ func (a *Adapter) GetTicker(symbol string) (decimal.Decimal, decimal.Decimal, er
 func (a *Adapter) GetBalance(asset string) (decimal.Decimal, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if a.portfolioMargin {
+		return portfolioBalance(a.client.(*ccxt.Binanceusdm), asset)
+	}
 	balances, err := a.client.FetchBalance()
 	if err != nil {
 		return decimal.Zero, err
@@ -236,6 +251,9 @@ func (a *Adapter) GetPosition(symbol string) (exchange.Position, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if client, ok := a.client.(*ccxt.Binanceusdm); ok && a.authenticated {
+		if a.portfolioMargin {
+			return a.portfolioPosition(client, symbol)
+		}
 		return a.binanceLinearPosition(client, symbol)
 	}
 	if client, ok := a.client.(*ccxt.Bybit); ok && a.authenticated && a.perpetual {
@@ -319,7 +337,7 @@ func (a *Adapter) OneWay(symbol string) (bool, error) {
 func (a *Adapter) SetLeverage(symbol, marginMode string, leverage int64) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if !a.authenticated || !a.perpetual || leverage < 1 || (marginMode != "cross" && marginMode != "isolated") {
+	if !a.authenticated || !a.perpetual || a.portfolioMargin || leverage < 1 || (marginMode != "cross" && marginMode != "isolated") {
 		return errors.New("invalid leverage request")
 	}
 	_, err := a.client.SetLeverage(leverage, ccxt.WithSetLeverageSymbol(symbol), ccxt.WithSetLeverageParams(map[string]any{"marginMode": marginMode}))
@@ -334,6 +352,12 @@ func (a *Adapter) PlaceOrder(r exchange.OrderRequest) (exchange.Order, error) {
 	if !a.authenticated || !validID.MatchString(r.ClientID) || (r.Side != "buy" && r.Side != "sell") ||
 		(r.Type != "market" && r.Type != "limit") || (!a.perpetual && r.ReduceOnly) {
 		return exchange.Order{}, errors.New("invalid exchange order request")
+	}
+	if a.portfolioMargin {
+		return a.placePortfolioOrder(r)
+	}
+	if r.PositionSide != "" {
+		return exchange.Order{}, errors.New("explicit position side requires portfolio margin")
 	}
 	params := map[string]any{"clientOrderId": r.ClientID}
 	if a.perpetual {
@@ -388,6 +412,9 @@ func (a *Adapter) GetOrder(symbol, exchangeID, clientID string) (exchange.Order,
 		}
 		return bybitOrder(client, category, *market.Id, exchangeID, clientID)
 	}
+	if a.portfolioMargin {
+		return a.portfolioOrder(symbol, exchangeID, clientID, false)
+	}
 	options := []ccxt.FetchOrderOptions{ccxt.WithFetchOrderSymbol(symbol)}
 	if exchangeID == "" {
 		if !validID.MatchString(clientID) {
@@ -404,6 +431,9 @@ func (a *Adapter) CancelOrder(symbol, exchangeID string) (exchange.Order, error)
 	defer a.mu.Unlock()
 	if !a.authenticated || exchangeID == "" {
 		return exchange.Order{}, errors.New("exchange order ID required")
+	}
+	if a.portfolioMargin {
+		return a.portfolioOrder(symbol, exchangeID, "", true)
 	}
 	o, err := a.client.CancelOrder(exchangeID, ccxt.WithCancelOrderSymbol(symbol))
 	return normalizedOrder(o), err

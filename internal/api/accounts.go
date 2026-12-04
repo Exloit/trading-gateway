@@ -13,16 +13,22 @@ import (
 
 var accountID = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,128}$`)
 
+type LiveAccount struct {
+	Exchange        string
+	PortfolioMargin bool
+}
+
 type account struct {
-	Cursor      int64  `json:"cursor"`
-	ID          string `json:"id"`
-	Name        string `json:"name"`
-	Exchange    string `json:"exchange"`
-	Environment string `json:"environment"`
-	Network     string `json:"network"`
-	Enabled     bool   `json:"enabled"`
-	CreatedAt   string `json:"created_at"`
-	UpdatedAt   string `json:"updated_at"`
+	Cursor          int64  `json:"cursor"`
+	ID              string `json:"id"`
+	Name            string `json:"name"`
+	Exchange        string `json:"exchange"`
+	Environment     string `json:"environment"`
+	Network         string `json:"network"`
+	PortfolioMargin bool   `json:"portfolio_margin"`
+	Enabled         bool   `json:"enabled"`
+	CreatedAt       string `json:"created_at"`
+	UpdatedAt       string `json:"updated_at"`
 }
 
 type credentials struct {
@@ -33,23 +39,24 @@ type credentials struct {
 
 func scanAccount(s scanner) (account, error) {
 	var a account
-	err := s.Scan(&a.Cursor, &a.ID, &a.Name, &a.Exchange, &a.Environment, &a.Network, &a.Enabled, &a.CreatedAt, &a.UpdatedAt)
+	err := s.Scan(&a.Cursor, &a.ID, &a.Name, &a.Exchange, &a.Environment, &a.Network, &a.PortfolioMargin, &a.Enabled, &a.CreatedAt, &a.UpdatedAt)
 	return a, err
 }
 
-func putAccount(db *sql.DB, vault *security.Vault, update bool, liveAccounts map[string]string) http.HandlerFunc {
+func putAccount(db *sql.DB, vault *security.Vault, update bool, liveAccounts map[string]LiveAccount) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if vault == nil {
 			output(w, http.StatusServiceUnavailable, map[string]string{"code": "master_key_unavailable"})
 			return
 		}
 		var input struct {
-			ID          string `json:"id"`
-			Name        string `json:"name"`
-			Exchange    string `json:"exchange"`
-			Environment string `json:"environment"`
-			Network     string `json:"network"`
-			Enabled     bool   `json:"enabled"`
+			ID              string `json:"id"`
+			Name            string `json:"name"`
+			Exchange        string `json:"exchange"`
+			Environment     string `json:"environment"`
+			Network         string `json:"network"`
+			PortfolioMargin bool   `json:"portfolio_margin"`
+			Enabled         bool   `json:"enabled"`
 			credentials
 		}
 		decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10))
@@ -73,7 +80,9 @@ func putAccount(db *sql.DB, vault *security.Vault, update bool, liveAccounts map
 			!accountID.MatchString(input.ID) || strings.TrimSpace(input.Name) == "" || len(input.Name) > 128 ||
 			(input.Exchange != "binance" && input.Exchange != "bybit" && input.Exchange != "okx") ||
 			(input.Environment != "testnet" && input.Environment != "live") ||
-			(input.Environment == "live" && (input.Exchange == "okx" || (input.Enabled && liveAccounts[input.ID] != input.Exchange))) ||
+			(input.PortfolioMargin && (input.Exchange != "binance" || input.Environment != "live")) ||
+			(input.Environment == "live" && (input.Exchange == "okx" ||
+				(input.Enabled && liveAccounts[input.ID] != (LiveAccount{Exchange: input.Exchange, PortfolioMargin: input.PortfolioMargin})))) ||
 			input.APIKey == "" || input.APISecret == "" || (input.Exchange == "okx" && input.Passphrase == "") {
 			output(w, http.StatusUnprocessableEntity, map[string]string{"code": "invalid_account"})
 			return
@@ -93,12 +102,12 @@ func putAccount(db *sql.DB, vault *security.Vault, update bool, liveAccounts map
 		var result sql.Result
 		if update {
 			result, err = db.ExecContext(ctx, `UPDATE exchange_accounts SET name=?,enabled=?,
-    encrypted_credentials=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND network=? AND exchange=? AND environment=?
+    encrypted_credentials=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND network=? AND exchange=? AND environment=? AND portfolio_margin=?
       AND NOT EXISTS (SELECT 1 FROM execution_tasks
-        WHERE account_id=exchange_accounts.id AND status IN ('processing','reconciling'))`, input.Name, input.Enabled, encrypted, input.ID, input.Network, input.Exchange, input.Environment)
+        WHERE account_id=exchange_accounts.id AND status IN ('processing','reconciling'))`, input.Name, input.Enabled, encrypted, input.ID, input.Network, input.Exchange, input.Environment, input.PortfolioMargin)
 		} else {
-			result, err = db.ExecContext(ctx, `INSERT INTO exchange_accounts (id,name,exchange,environment,network,enabled,encrypted_credentials)
-    VALUES (?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING`, input.ID, input.Name, input.Exchange, input.Environment, input.Network, input.Enabled, encrypted)
+			result, err = db.ExecContext(ctx, `INSERT INTO exchange_accounts (id,name,exchange,environment,network,portfolio_margin,enabled,encrypted_credentials)
+    VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING`, input.ID, input.Name, input.Exchange, input.Environment, input.Network, input.PortfolioMargin, input.Enabled, encrypted)
 		}
 		if err != nil {
 			unavailable(w)
@@ -112,14 +121,15 @@ func putAccount(db *sql.DB, vault *security.Vault, update bool, liveAccounts map
 		if affected == 0 {
 			if update {
 				var existingNetwork, existingExchange, existingEnvironment string
-				err := db.QueryRowContext(ctx, "SELECT network,exchange,environment FROM exchange_accounts WHERE id=?", input.ID).Scan(&existingNetwork, &existingExchange, &existingEnvironment)
+				var existingPortfolioMargin bool
+				err := db.QueryRowContext(ctx, "SELECT network,exchange,environment,portfolio_margin FROM exchange_accounts WHERE id=?", input.ID).Scan(&existingNetwork, &existingExchange, &existingEnvironment, &existingPortfolioMargin)
 				if err == sql.ErrNoRows {
 					output(w, http.StatusNotFound, map[string]string{"code": "account_not_found"})
 				} else if err != nil {
 					unavailable(w)
 				} else if existingNetwork != input.Network {
 					output(w, http.StatusConflict, map[string]string{"code": "account_network_is_immutable"})
-				} else if existingExchange != input.Exchange || existingEnvironment != input.Environment {
+				} else if existingExchange != input.Exchange || existingEnvironment != input.Environment || existingPortfolioMargin != input.PortfolioMargin {
 					output(w, http.StatusConflict, map[string]string{"code": "account_venue_is_immutable"})
 				} else {
 					output(w, http.StatusConflict, map[string]string{"code": "account_has_active_tasks"})

@@ -22,15 +22,16 @@ type Venue interface {
 }
 
 type Worker struct {
-	db          *sql.DB
-	accountID   string
-	exchange    string
-	market      string
-	network     string
-	environment string
-	connect     func([]byte) (Venue, error)
-	encrypted   []byte
-	venue       Venue
+	db              *sql.DB
+	accountID       string
+	exchange        string
+	market          string
+	network         string
+	environment     string
+	portfolioMargin bool
+	connect         func([]byte) (Venue, error)
+	encrypted       []byte
+	venue           Venue
 }
 
 // New creates a worker for one explicitly configured testnet spot account. Tick is called serially.
@@ -53,9 +54,10 @@ func NewBinanceDemo(db *sql.DB, accountID string, perpetual bool, connect func([
 	return w
 }
 
-func NewLive(db *sql.DB, accountID, venue string, perpetual bool, connect func([]byte) (Venue, error)) *Worker {
+func NewLive(db *sql.DB, accountID, venue string, perpetual, portfolioMargin bool, connect func([]byte) (Venue, error)) *Worker {
 	w := New(db, accountID, venue, connect)
 	w.environment = "live"
+	w.portfolioMargin = portfolioMargin
 	if perpetual {
 		w.market = "usdt_perpetual"
 	}
@@ -65,7 +67,7 @@ func NewLive(db *sql.DB, accountID, venue string, perpetual bool, connect func([
 func (w *Worker) client(ctx context.Context) (Venue, error) {
 	var ciphertext []byte
 	err := w.db.QueryRowContext(ctx, `SELECT encrypted_credentials FROM exchange_accounts
-  WHERE id=? AND exchange=? AND environment=? AND enabled=1 AND network=?`, w.accountID, w.exchange, w.environment, w.network).Scan(&ciphertext)
+  WHERE id=? AND exchange=? AND environment=? AND enabled=1 AND network=? AND portfolio_margin=?`, w.accountID, w.exchange, w.environment, w.network, w.portfolioMargin).Scan(&ciphertext)
 	if err != nil {
 		return nil, err
 	}
@@ -85,8 +87,8 @@ func (w *Worker) Tick(ctx context.Context) error {
 	err := w.db.QueryRowContext(ctx, `SELECT id FROM execution_tasks
    WHERE account_id=? AND market=? AND status='reconciling'
    AND EXISTS (SELECT 1 FROM exchange_accounts a WHERE a.id=execution_tasks.account_id
-     AND a.exchange=? AND a.environment=? AND a.network=?)
-   ORDER BY id LIMIT 1`, w.accountID, w.market, w.exchange, w.environment, w.network).Scan(&active)
+     AND a.exchange=? AND a.environment=? AND a.network=? AND a.portfolio_margin=?)
+   ORDER BY id LIMIT 1`, w.accountID, w.market, w.exchange, w.environment, w.network, w.portfolioMargin).Scan(&active)
 	if err == nil {
 		venue, err := w.client(ctx)
 		if err != nil {
@@ -107,7 +109,7 @@ func (w *Worker) Tick(ctx context.Context) error {
 
 	var lease storage.Lease
 	if w.environment == "live" {
-		lease, err = storage.ClaimLive(ctx, w.db, time.Now(), time.Minute, w.accountID, w.exchange, w.market)
+		lease, err = storage.ClaimLive(ctx, w.db, time.Now(), time.Minute, w.accountID, w.exchange, w.market, w.portfolioMargin)
 	} else if w.network == "demo" {
 		lease, err = storage.ClaimBinanceDemo(ctx, w.db, time.Now(), time.Minute, w.accountID, w.market)
 	} else if w.market == "usdt_perpetual" {
@@ -159,7 +161,7 @@ func (w *Worker) Tick(ctx context.Context) error {
 		input.Quantity = ""
 		route.QuantityMode, route.QuantityValue = string(executor.SignalQuantity), ""
 	}
-	req, err := prepare(venue, input, route, followup != "")
+	req, err := prepare(venue, input, route, followup != "", w.portfolioMargin)
 	if err != nil {
 		return storage.Finish(ctx, w.db, lease, time.Now(), "testnet_preparation_failed")
 	}
@@ -177,7 +179,7 @@ type alert struct {
 	Quantity string `json:"quantity"`
 }
 
-func prepare(venue Venue, input alert, route webhook.Binding, requireFlat bool) (exchange.OrderRequest, error) {
+func prepare(venue Venue, input alert, route webhook.Binding, requireFlat, portfolioMargin bool) (exchange.OrderRequest, error) {
 	symbol, ok := route.Symbols[input.Symbol]
 	if !ok {
 		return exchange.OrderRequest{}, errors.New("no explicit spot symbol mapping")
@@ -223,5 +225,5 @@ func prepare(venue Venue, input alert, route webhook.Binding, requireFlat bool) 
 	return executor.Prepare(venue, executor.Preparation{Symbol: symbol, Action: input.Action, Type: input.Type,
 		Price: price, Mode: mode, Value: value, MaxNotional: limit, MaxPosition: maxPosition,
 		Perpetual: perpetual, Leverage: route.Leverage, MaxLeverage: 5, MarginMode: marginMode,
-		VerifyPerpetualSettings: perpetual, RequireFlat: requireFlat})
+		VerifyPerpetualSettings: perpetual, RequireFlat: requireFlat, AllowHedgeMode: portfolioMargin})
 }

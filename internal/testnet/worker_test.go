@@ -119,7 +119,7 @@ func assertState(t *testing.T, db *sql.DB, want string) {
 }
 
 func TestPreparationRequiresExplicitSymbolMapping(t *testing.T) {
-	_, err := prepare(&venueStub{}, alert{Symbol: "BTC/USDT"}, webhook.Binding{}, false)
+	_, err := prepare(&venueStub{}, alert{Symbol: "BTC/USDT"}, webhook.Binding{}, false, false)
 	if err == nil {
 		t.Fatal("unmapped symbol was accepted")
 	}
@@ -236,11 +236,11 @@ func TestLiveTasksAreIsolatedFromTestnetAndSimulation(t *testing.T) {
 		t.Fatalf("simulation claimed live task: %v", err)
 	}
 	for _, wrong := range []struct{ venue, market string }{{"binance", "spot"}, {"bybit", "usdt_perpetual"}} {
-		if _, err := storage.ClaimLive(ctx, db, now, time.Minute, "production", wrong.venue, wrong.market); !errors.Is(err, storage.ErrQueueEmpty) {
+		if _, err := storage.ClaimLive(ctx, db, now, time.Minute, "production", wrong.venue, wrong.market, false); !errors.Is(err, storage.ErrQueueEmpty) {
 			t.Fatalf("incorrect live worker claimed task: %v", err)
 		}
 	}
-	lease, err := storage.ClaimLive(ctx, db, now, time.Minute, "production", "bybit", "spot")
+	lease, err := storage.ClaimLive(ctx, db, now, time.Minute, "production", "bybit", "spot", false)
 	if err != nil || lease.ID != 1 {
 		t.Fatalf("matching live worker: lease=%+v err=%v", lease, err)
 	}
