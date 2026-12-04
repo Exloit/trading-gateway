@@ -18,3 +18,4 @@
 - 已部署网关通过本机 curl、Bybit Testnet 现货买卖成交和飞书机器人回执的端到端验证。
 - GitHub Actions 47340931789 产物通过本地回归和部署后 Bybit Testnet、Binance Demo 永续百分比开仓与全平验收。飞书回执均确认。
 - GitHub Actions 47378864057 产物通过 Bybit 保证金预算模式回归、部署验证和 HTTPS 入口冒烟。实盘订单暂未触发。
+- GitHub Actions 47382876165 产物通过自动识别 Bybit 永续交易对回归、隔离 Webhook 验证和部署健康检查。

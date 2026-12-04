@@ -163,3 +163,5 @@ Webhooks 可以用字符串 `quantity_percent`（大于 0，最大 100）替换 
 金额、持仓和可用余额限制继续检查。超限订单拒绝提交。所有百分比都会按交易所规则向下取整。
 
 Bybit 实盘 USDT 永续路由可单独配置 `margin_budget_only: true`，省略固定的 `max_order_notional` 和 `max_position`。开仓必须使用余额百分比，仍核对交易所杠杆、可用余额、方向和交易所的数量规则。100% 为下单预算，交易所仍可能因费用或价格变化拒单。
+
+Bybit 实盘永续可配置 `auto_bybit_symbol: true` 并省略 `symbols`，从信号解析目标 USDT 永续合约。支持如 `SOLUSDT`、`BYBIT:SOLUSDT.P` 与 `SOL/USDT:USDT`。交易所合约状态和实际杠杆仍会核对。

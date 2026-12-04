@@ -189,3 +189,9 @@ OKX 模拟盘需补齐凭证。三家交易所的 USDT 永续真实执行链路�
 ## Bybit 实盘按保证金预算与 HTTPS 入口
 
 [GitHub Actions 47378864057](https://github.com/Exloit/trading-gateway/actions/runs/47378864057) 产物通过本地校验、测试程序和适配器回归。模拟用例确认 Bybit 实盘永续可按 100% 保证金预算计算、全量只减仓平仓，且其他环境不能使用此例外。部署后验证公网 TLS、禁用策略返回 401、管理接口返回 404，以及既有 WebSocket 入口通过 Nginx 返回 101。实盘策略暂以 1 倍配置保持禁用，未提交实盘订单。
+
+## Bybit 实盘永续自动识别交易对
+
+[GitHub Actions 47382876165](https://github.com/Exloit/trading-gateway/actions/runs/47382876165) 产物通过本地校验、业务和适配器回归。隔离进程通过 Webhook 验证 SOL 的三种常见写法，拒绝非 USDT 合约代码和未开启自动识别的路由。执行层回归验证 Bybit 实盘解析结果，且其他交易所无法使用此配置。生产只读查询确认 BTCUSDT、SOLUSDT 是可交易的 USDT 永续，并核对单向持仓和 1 倍杠杆。
+
+已部署新版并验证公网 HTTPS，指定实盘策略切换至自动识别后恢复原执行状态。本轮未发送真实交易告警。

@@ -20,7 +20,7 @@
 | --- | --- |
 | `signal_id` | 同一策略内每次决策唯一，重发时沿用原值。允许字母、数字、点、下划线和连字符，最多 128 字符 |
 | `timestamp` | 发送时间，使用 RFC 3339。TradingView 消息框中可用 `{{timenow}}`，Pine 自行拼 JSON 时应生成时间字符串 |
-| `symbol` | 用于订单路由映射。示例包括现货 `BTC/USDT`、永续 `BTC/USDT:USDT` |
+| `symbol` | 用于订单路由。现货示例为 `BTC/USDT`，永续示例为 `BTC/USDT:USDT`。Bybit 实盘自动识别路由也可接收 `BYBIT:SOLUSDT.P` |
 | `action` | 现货 `buy`、`sell`，永续 `open_long`、`open_short`、`close_long`、`close_short`、`reverse_long`、`reverse_short` |
 | `order_type` | `market` 或 `limit`。限价单还须传正数字符串 `price`。远端反转限市价 |
 | `quantity` / `quantity_percent` | 两者择一。数量单位是基础币，百分比是大于 0 且不超过 100 的字符串 |
