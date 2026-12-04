@@ -6,4 +6,4 @@ Decimal 数量计算覆盖六种模式，合约数量转换和 ReduceOnly 限制
 
 Bybit USDT 永续 Testnet Worker 已接入。BTCUSDT 单向持仓、全仓场景通过真实测试网市价和限价开平、只减仓、撤单、重启、暂停和风控。Worker 要求确认交易所已有的杠杆和保证金模式。单信号反转及其他账户模式待扩展或实测。
 
-Binance Demo 现货与 USDT 永续可以共用同一把 Demo HMAC 密钥，网关分别用独立账户 ID。现货 BTCUSDT 的市价及限价买卖与撤单通过。永续 BTCUSDT 在单向全仓模式通过市价多空开平、ReduceOnly、限价挂撤、重启和暂停。旧 Spot Testnet 路由保留，数据库升级将原账户自动归入 `testnet`。
+Binance Demo 现货与 USDT 永续可以共用同一把 Demo HMAC 密钥，网关分别用独立账户 ID。现货 BTCUSDT 的市价及限价买卖与撤单通过。永续 BTCUSDT 在单向全仓模式通过市价多空开平、ReduceOnly、限价挂撤、重启和暂停。Binance 的远端测试入口统一使用 Demo。旧账户与订单记录仍保留在数据库中供查阅。

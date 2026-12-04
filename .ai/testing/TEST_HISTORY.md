@@ -8,3 +8,4 @@
 - GitHub Actions 47269665289 的下载产物在本地通过 SHA-256、所有业务和适配器测试及六市场探针。Binance、Bybit 现货真实测试网下单、成交、撤单、重启和同一信号分发通过。
 - Bybit BTCUSDT Testnet 永续使用 GitHub Actions 47276384045 构建产物完成本地业务回归及真实测试网开平、撤单和风控。47277191519 产物通过部分成交后撤单超时模拟和全量网关测试。详见 TEST_REPORT.md。
 - GitHub Actions 47280145973、47280849479 的 Linux 产物完成 Binance Demo BTCUSDT 现货和 USDT 永续本地验收。验证市价及限价成交、撤单、重启去重、环境隔离和永续风控。旧现货测试网签名回归通过。详见 TEST_REPORT.md。
+- GitHub Actions 47282643820 构建的退役版本通过本地业务回归、公开市场探针、Binance Demo 与 Bybit Testnet 签名查询，以及旧开关退役检查。
