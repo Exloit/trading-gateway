@@ -52,6 +52,7 @@ func Register(mux *http.ServeMux, db *sql.DB, token string, vault *security.Vaul
   FROM exchange_accounts WHERE rowid > ? ORDER BY rowid LIMIT ?`, scanAccount))
 	protected("POST /api/v1/accounts", putAccount(db, vault, false, liveAccounts))
 	protected("PUT /api/v1/accounts/{id}", putAccount(db, vault, true, liveAccounts))
+	protected("PATCH /api/v1/accounts/{id}/status", setAccountStatus(db, liveAccounts))
 	protected("GET /api/v1/orders", list(db, `SELECT id, task_id, account_id, client_order_id, symbol, side, order_type, status, quantity,
   filled_quantity, average_price, limit_price, created_at_ms, updated_at_ms FROM orders WHERE id > ? ORDER BY id LIMIT ?`, scanOrder))
 	protected("POST /api/v1/orders/{id}/cancel", func(w http.ResponseWriter, r *http.Request) {

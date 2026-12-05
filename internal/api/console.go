@@ -39,6 +39,7 @@ func consoleHandler(admin http.Handler, db *sql.DB, token string, channels map[s
 		admin.ServeHTTP(w, r)
 	}
 	mux.HandleFunc("GET /api/v1/accounts", forward)
+	mux.HandleFunc("PATCH /api/v1/accounts/{id}/status", forward)
 	mux.HandleFunc("GET /api/v1/strategies", forward)
 	mux.HandleFunc("POST /api/v1/strategies", forward)
 	mux.HandleFunc("PUT /api/v1/strategies/{id}", forward)

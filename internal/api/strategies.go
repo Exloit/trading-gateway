@@ -1,7 +1,6 @@
 package api
 
 import (
-	"context"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
@@ -69,28 +68,23 @@ func putStrategy(db *sql.DB, adminDigest [32]byte, notificationDigests map[strin
 		}
 		enabled := input.Enabled == nil || *input.Enabled
 		ctx := r.Context()
-		var dbWriter interface {
-			ExecContext(context.Context, string, ...any) (sql.Result, error)
-		} = db
-		var tx *sql.Tx
-		actor, _ := ctx.Value(consoleActorKey{}).(string)
-		if actor != "" {
-			tx, err = db.BeginTx(ctx, nil)
-			if err != nil {
-				unavailable(w)
-				return
-			}
-			defer tx.Rollback()
-			dbWriter = tx
+		tx, err := db.BeginTx(ctx, nil)
+		if err != nil {
+			unavailable(w)
+			return
 		}
+		defer tx.Rollback()
+		const allowBinding = `(NOT ? OR NOT EXISTS (
+SELECT 1 FROM json_each(?) route JOIN exchange_accounts a ON a.id=json_extract(route.value,'$.Account')
+WHERE a.enabled=0))`
 		var result sql.Result
 		if update {
-			result, err = dbWriter.ExecContext(ctx, `UPDATE strategies
-    SET enabled=?,bindings=?,secret_digest=CASE WHEN ? THEN ? ELSE secret_digest END,updated_at=CURRENT_TIMESTAMP
-    WHERE id=?`, enabled, string(routes), input.Secret != "", digest[:], input.ID)
+			result, err = tx.ExecContext(ctx, `UPDATE strategies
+SET enabled=?,bindings=?,secret_digest=CASE WHEN ? THEN ? ELSE secret_digest END,updated_at=CURRENT_TIMESTAMP
+WHERE id=? AND `+allowBinding, enabled, string(routes), input.Secret != "", digest[:], input.ID, enabled, string(routes))
 		} else {
-			result, err = dbWriter.ExecContext(ctx, `INSERT INTO strategies (id,enabled,secret_digest,bindings)
-     VALUES (?,?,?,?) ON CONFLICT(id) DO NOTHING`, input.ID, enabled, digest[:], string(routes))
+			result, err = tx.ExecContext(ctx, `INSERT INTO strategies (id,enabled,secret_digest,bindings)
+SELECT ?,?,?,? WHERE `+allowBinding+` ON CONFLICT(id) DO NOTHING`, input.ID, enabled, digest[:], string(routes), enabled, string(routes))
 		}
 		if err != nil {
 			unavailable(w)
@@ -105,14 +99,26 @@ func putStrategy(db *sql.DB, adminDigest [32]byte, notificationDigests map[strin
 		if update {
 			status = http.StatusOK
 		}
+		response := map[string]string{"id": input.ID}
 		if affected == 0 {
-			if update {
+			var strategyExists, allowed bool
+			err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM strategies WHERE id=?), `+allowBinding,
+				input.ID, enabled, string(routes)).Scan(&strategyExists, &allowed)
+			if err != nil {
+				unavailable(w)
+				return
+			}
+			switch {
+			case update && !strategyExists:
 				status = http.StatusNotFound
-			} else {
+			case !allowed:
+				status = http.StatusConflict
+				response["code"] = "strategy_account_disabled"
+			default:
 				status = http.StatusConflict
 			}
 		}
-		if tx != nil {
+		if actor, _ := ctx.Value(consoleActorKey{}).(string); actor != "" {
 			operation := "strategy_create"
 			if update {
 				operation = "strategy_update"
@@ -121,14 +127,20 @@ func putStrategy(db *sql.DB, adminDigest [32]byte, notificationDigests map[strin
 				}
 			}
 			if affected == 0 {
-				_ = tx.Rollback()
-				_, _ = db.ExecContext(ctx, "INSERT INTO console_audit (actor,operation,target,result) VALUES (?,?,?,'rejected')",
+				_, err = tx.ExecContext(ctx, "INSERT INTO console_audit (actor,operation,target,result) VALUES (?,?,?,'rejected')",
 					actor, operation, input.ID)
-			} else if err := logConsoleChange(ctx, tx, actor, operation, input.ID); err != nil || tx.Commit() != nil {
+			} else {
+				err = logConsoleChange(ctx, tx, actor, operation, input.ID)
+			}
+			if err != nil {
 				unavailable(w)
 				return
 			}
 		}
-		output(w, status, map[string]string{"id": input.ID})
+		if err := tx.Commit(); err != nil {
+			unavailable(w)
+			return
+		}
+		output(w, status, response)
 	}
 }

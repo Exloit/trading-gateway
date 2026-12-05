@@ -43,6 +43,10 @@ async function api(path, body, method = "GET") {
     invalid_credentials: "用户名或密码有误",
     login_rate_limited: "尝试次数过多，请稍后重试",
     login_busy: "登录繁忙，请稍后重试",
+    strategy_account_disabled: "绑定的交易账户已停用，请先启用账户，或将策略保存为停用",
+    account_has_active_tasks: "账户还有正在执行或核对的订单任务，请稍后重试",
+    account_worker_not_configured: "这个实盘账户尚未配置交易执行进程",
+    account_not_found: "交易账户不存在",
     invalid_password: "密码须为 12–72 字节",
     admin_change_rejected: "无法执行该操作，系统须保留至少一个启用的管理员"
   }[data.code] || data.code || ("HTTP " + reply.status));
@@ -136,11 +140,22 @@ async function accountsList() {
 
 async function accounts(parent) {
   const [items, routes] = await Promise.all([accountsList(), all("/api/v1/strategies")]);
-  table(parent, ["账户", "交易所", "环境", "状态", "关联策略"], items.map(account => [
-    account.name + " (" + account.id + ")", account.exchange, label(account.environment),
-    account.enabled ? "启用" : "停用", routes.filter(route =>
-      route.bindings.some(binding => binding.Account === account.id)).map(route => route.id).join("、") || "—"
-  ]));
+  table(parent, ["账户", "交易所", "环境", "状态", "关联策略", "操作"], items.map(account => {
+    const linked = routes.filter(route => route.bindings.some(binding => binding.Account === account.id));
+    const control = account.environment === "simulation" ? "—" :
+      button(account.enabled ? "停用账户" : "启用账户", async () => {
+        const question = account.enabled
+          ? "停用这个交易账户？关联策略会保留，账户停用期间不会领取新的交易任务。"
+          : "启用这个交易账户？已启用的关联策略可继续交易，尚在有效期内的任务也可能被执行。";
+        if (!confirm(question)) return;
+        await api("/api/v1/accounts/" + encodeURIComponent(account.id) + "/status",
+          {enabled: !account.enabled}, "PATCH");
+        await render();
+        message(account.enabled ? "交易账户已停用" : "交易账户已启用");
+      });
+    return [account.name + " (" + account.id + ")", account.exchange, label(account.environment),
+      account.enabled ? "启用" : "停用", linked.map(route => route.id).join("、") || "—", control];
+  }));
 }
 
 function webhookPath(id, notify = false) {
@@ -177,12 +192,16 @@ async function strategies(parent) {
   actions.append(button("新建策略", () => editStrategy(editor, items), true),
     button("复制 TradingView 告警消息", () => copy("{{strategy.order.alert_message}}")));
   parent.append(actions, editor, node("h2", "策略列表"));
+  const inactiveAccounts = new Set(items.filter(account => !account.enabled).map(account => account.id));
   table(parent, ["策略 ID", "账户", "市场", "状态", "操作"], routes.map(route => {
     const controls = node("div", undefined, "actions");
     controls.append(button("复制 Webhook URL", () => copy(origin() + webhookPath(route.id))),
       button("编辑", () => editStrategy(editor, items, route)));
+    const hasInactiveAccount = route.bindings.some(binding => inactiveAccounts.has(binding.Account));
+    let status = route.enabled ? "启用" : "停用";
+    if (hasInactiveAccount) status += " · 关联账户已停用";
     return [route.id, route.bindings.map(binding => binding.Account).join("、"),
-      route.bindings.map(binding => label(binding.Market)).join("、"), route.enabled ? "启用" : "停用", controls];
+      route.bindings.map(binding => label(binding.Market)).join("、"), status, controls];
   }));
   parent.append(node("p", "新策略需要在 HTTPS 入口放行对应路径，才能接收公网 TradingView 告警。"));
 }
@@ -200,10 +219,13 @@ function editStrategy(parent, accounts, route) {
   id.pattern = "[A-Za-z0-9_.\\-]{1,128}";
   id.readOnly = Boolean(route);
   const defaultAccount = accounts.find(account => account.enabled && account.exchange === "bybit");
-  const options = accounts.map(account => [account.id, account.name + " · " + label(account.environment)]);
+  const options = accounts.map(account => [account.id, account.name + " · " + label(account.environment) + (account.enabled ? "" : " · 已停用")]);
   if (previous && !options.some(([key]) => key === previous.Account)) options.push([previous.Account, previous.Account]);
   const account = field(form, "交易账户", select([["", "选择账户"], ...options], previous?.Account || defaultAccount?.id || ""));
   account.required = true;
+  const accountHint = node("p");
+  accountHint.setAttribute("role", "status");
+  form.append(accountHint);
   const market = field(form, "市场", select([["usdt_perpetual", "USDT 永续"], ["spot", "现货"]], previous?.Market));
   const mode = field(form, "数量模式", select([
     ["signal_quantity", "使用告警数量"], ["balance_percent", "余额百分比"], ["fixed_base", "固定数量"],
@@ -239,6 +261,8 @@ function editStrategy(parent, accounts, route) {
   form.append(submit);
   function refreshFields() {
     const selected = accounts.find(item => item.id === account.value);
+    accountHint.textContent = selected && !selected.enabled ? "账户已停用，可保存停用的策略。" : "";
+    accountHint.hidden = !accountHint.textContent;
     const remote = Boolean(selected && selected.environment !== "simulation");
     const perpetual = market.value === "usdt_perpetual";
     const bybitLive = remote && perpetual && selected.exchange === "bybit" && selected.environment === "live";
@@ -459,7 +483,7 @@ async function administration(parent) {
     return [user.username, user.enabled ? "启用" : "停用", controls];
   }));
   const actions = {admin_create: "新建管理员", admin_reset: "重置密码", admin_enable: "启用管理员",
-    admin_disable: "停用管理员", strategy_create: "新建策略", strategy_update: "修改策略",
+    admin_disable: "停用管理员", account_enable: "启用交易账户", account_disable: "停用交易账户", strategy_create: "新建策略", strategy_update: "修改策略",
     strategy_update_and_rotate_secret: "修改策略及轮换 Secret"};
   parent.append(node("h2", "最近操作记录"));
   table(parent, ["时间（UTC）", "操作者", "操作", "对象", "结果"], records.reverse().map(record => [

@@ -146,3 +146,77 @@ func putAccount(db *sql.DB, vault *security.Vault, update bool, liveAccounts map
 		output(w, status, map[string]string{"id": input.ID})
 	}
 }
+
+// setAccountStatus changes eligibility without re-reading or replacing credentials.
+func setAccountStatus(db *sql.DB, liveAccounts map[string]LiveAccount) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var input struct {
+			Enabled *bool `json:"enabled"`
+		}
+		if !consoleInput(w, r, &input) {
+			return
+		}
+		id := r.PathValue("id")
+		if input.Enabled == nil || !accountID.MatchString(id) {
+			consoleError(w, http.StatusUnprocessableEntity, "invalid_account_status")
+			return
+		}
+		ctx := r.Context()
+		tx, err := db.BeginTx(ctx, nil)
+		if err != nil {
+			unavailable(w)
+			return
+		}
+		defer tx.Rollback()
+		live := liveAccounts[id]
+		// The conditional update serializes the check with task claims and other writers.
+		result, err := tx.ExecContext(ctx, `UPDATE exchange_accounts SET enabled=?,updated_at=CURRENT_TIMESTAMP
+WHERE id=? AND enabled<>?
+  AND (NOT ? OR environment<>'live' OR (exchange=? AND portfolio_margin=?))
+  AND NOT EXISTS (SELECT 1 FROM execution_tasks WHERE account_id=exchange_accounts.id
+     AND status IN ('processing','reconciling'))`, *input.Enabled, id, *input.Enabled, *input.Enabled, live.Exchange, live.PortfolioMargin)
+		if err != nil {
+			unavailable(w)
+			return
+		}
+		affected, err := result.RowsAffected()
+		if err != nil {
+			unavailable(w)
+			return
+		}
+		if affected == 0 {
+			var enabled, pm bool
+			var environment, exchange string
+			err := tx.QueryRowContext(ctx, "SELECT enabled,environment,exchange,portfolio_margin FROM exchange_accounts WHERE id=?", id).
+				Scan(&enabled, &environment, &exchange, &pm)
+			switch {
+			case err == sql.ErrNoRows:
+				consoleError(w, http.StatusNotFound, "account_not_found")
+			case err != nil:
+				unavailable(w)
+			case enabled == *input.Enabled:
+				output(w, http.StatusOK, map[string]bool{"enabled": enabled})
+			case *input.Enabled && environment == "live" && live != (LiveAccount{Exchange: exchange, PortfolioMargin: pm}):
+				consoleError(w, http.StatusConflict, "account_worker_not_configured")
+			default:
+				consoleError(w, http.StatusConflict, "account_has_active_tasks")
+			}
+			return
+		}
+		if actor, _ := ctx.Value(consoleActorKey{}).(string); actor != "" {
+			operation := "account_disable"
+			if *input.Enabled {
+				operation = "account_enable"
+			}
+			if err := logConsoleChange(ctx, tx, actor, operation, id); err != nil {
+				unavailable(w)
+				return
+			}
+		}
+		if err := tx.Commit(); err != nil {
+			unavailable(w)
+			return
+		}
+		output(w, http.StatusOK, map[string]bool{"enabled": *input.Enabled})
+	}
+}
