@@ -35,6 +35,8 @@ func Console(admin http.Handler, db *sql.DB, token string, channels map[string][
 	mux.HandleFunc("GET /api/v1/strategies", forward)
 	mux.HandleFunc("POST /api/v1/strategies", forward)
 	mux.HandleFunc("PUT /api/v1/strategies/{id}", forward)
+	mux.HandleFunc("GET /console-api/local-accounts", list(db, `SELECT rowid,id,id,'local','simulation','',0,1,'',''
+FROM simulated_accounts WHERE rowid > ? ORDER BY rowid LIMIT ?`, scanAccount))
 	mux.HandleFunc("GET /console-api/overview", consoleOverview(db, channels))
 	mux.HandleFunc("GET /console-api/signals", consoleSignals(db))
 	mux.HandleFunc("GET /console-api/signals/{id}", consoleTrace(db))
@@ -80,8 +82,9 @@ func consoleOverview(db *sql.DB, channels map[string][32]byte) http.HandlerFunc 
 			unavailable(w)
 			return
 		}
-		rows, err := db.QueryContext(ctx, `SELECT COALESCE(a.environment,'unknown'), t.status, COUNT(*)
+		rows, err := db.QueryContext(ctx, `SELECT COALESCE(a.environment,CASE WHEN s.id IS NOT NULL THEN 'simulation' ELSE 'unknown' END), t.status, COUNT(*)
 FROM execution_tasks t LEFT JOIN exchange_accounts a ON a.id=t.account_id
+LEFT JOIN simulated_accounts s ON s.id=t.account_id
 WHERE t.status IN ('pending','processing','reconciling') OR
 (t.status IN ('failed','expired','rejected') AND t.alert_id IN
 (SELECT id FROM webhook_alerts WHERE received_at_ms >= unixepoch('now','-1 day')*1000))
@@ -169,12 +172,13 @@ func consoleTrace(db *sql.DB) http.HandlerFunc {
       WHEN f.attempts>=5 AND f.available_at_ms<=unixepoch()*1000 THEN 'failed'
       ELSE 'pending' END) END,
   'tasks',(SELECT json_group_array(json_object(
-    'id',t.id,'parent_task_id',t.reversal_parent_id,'account_id',t.account_id,'environment',e.environment,'market',t.market,
+    'id',t.id,'parent_task_id',t.reversal_parent_id,'account_id',t.account_id,'environment',coalesce(e.environment,CASE WHEN s.id IS NOT NULL THEN 'simulation' END),'market',t.market,
     'status',t.status,'error_code',t.error_code,'order_status',coalesce(i.status,o.status),
     'order_id',coalesce(nullif(i.exchange_order_id,''),o.client_order_id),
     'client_order_id',coalesce(i.client_order_id,o.client_order_id),
     'filled_quantity',coalesce(i.filled_quantity,o.filled_quantity),'average_price',coalesce(i.average_price,o.average_price)))
     FROM execution_tasks t LEFT JOIN exchange_accounts e ON e.id=t.account_id
+    LEFT JOIN simulated_accounts s ON s.id=t.account_id
     LEFT JOIN execution_intents i ON i.task_id=t.id LEFT JOIN orders o ON o.task_id=t.id
     WHERE t.alert_id=a.id))
 FROM webhook_alerts a LEFT JOIN feishu_outbox f ON f.alert_id=a.id WHERE a.id=?`, id).Scan(&trace)

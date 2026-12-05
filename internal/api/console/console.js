@@ -113,8 +113,13 @@ async function overview(parent) {
     Object.entries(statuses).map(([status, count]) => [label(environment), label(status), count])), "当前没有待处理任务或近期失败");
 }
 
+async function accountsList() {
+  const [remote, local] = await Promise.all([all("/api/v1/accounts"), all("/console-api/local-accounts")]);
+  return [...remote, ...local];
+}
+
 async function accounts(parent) {
-  const [items, routes] = await Promise.all([all("/api/v1/accounts"), all("/api/v1/strategies")]);
+  const [items, routes] = await Promise.all([accountsList(), all("/api/v1/strategies")]);
   table(parent, ["账户", "交易所", "环境", "状态", "关联策略"], items.map(account => [
     account.name + " (" + account.id + ")", account.exchange, label(account.environment),
     account.enabled ? "启用" : "停用", routes.filter(route =>
@@ -149,7 +154,7 @@ async function copy(text) {
 }
 
 async function strategies(parent) {
-  const [routes, items] = await Promise.all([all("/api/v1/strategies"), all("/api/v1/accounts")]);
+  const [routes, items] = await Promise.all([all("/api/v1/strategies"), accountsList()]);
   const origin = baseURL(parent);
   const editor = node("div");
   const actions = node("div", undefined, "actions");
@@ -185,10 +190,22 @@ function editStrategy(parent, accounts, route) {
   account.required = true;
   const market = field(form, "市场", select([["usdt_perpetual", "USDT 永续"], ["spot", "现货"]], previous?.Market));
   const mode = field(form, "数量模式", select([
-    ["signal_quantity", "使用告警数量"], ["balance_percent", "余额百分比"], ["fixed_quantity", "固定数量"],
+    ["signal_quantity", "使用告警数量"], ["balance_percent", "余额百分比"], ["fixed_base", "固定数量"],
     ["fixed_notional", "固定名义金额"], ["fixed_margin", "固定保证金"], ["target_position", "目标仓位"]
   ], previous?.quantity_mode || "balance_percent"));
   const amount = field(form, "数量值", input("text", previous?.quantity_value || (route ? "" : "100")));
+  const automatic = field(form, "自动识别 Bybit 交易对", input("checkbox"));
+  automatic.checked = previous?.auto_bybit_symbol ?? true;
+  const mappings = field(form, "交易对映射（每行一个，信号=交易所）", node("textarea"));
+  mappings.value = Object.entries(previous?.symbols || {}).map(([source, target]) => source + "=" + target).join("\n");
+  const budget = field(form, "仅使用保证金预算", input("checkbox"));
+  budget.checked = previous?.margin_budget_only ?? true;
+  const maxOrder = field(form, "单笔名义金额上限（USDT）", input("text", previous?.max_order_notional || ""));
+  const maxPosition = field(form, "仓位上限（基础币）", input("text", previous?.max_position || ""));
+  const leverage = field(form, "交易所当前杠杆", input("number", previous?.leverage || "1"));
+  leverage.min = "1";
+  leverage.max = "125";
+  const margin = field(form, "保证金模式", select([["cross", "全仓"], ["isolated", "逐仓"]], previous?.margin_mode || "cross"));
   const enabled = field(form, "启用", input("checkbox"));
   enabled.checked = route?.enabled ?? false;
   const secret = field(form, route ? "新 Secret（可留空）" : "Webhook Secret", input("password"));
@@ -204,12 +221,28 @@ function editStrategy(parent, accounts, route) {
   const submit = node("button", "保存策略", "primary");
   submit.type = "submit";
   form.append(submit);
-  mode.onchange = () => {
+  function refreshFields() {
+    const selected = accounts.find(item => item.id === account.value);
+    const remote = Boolean(selected && selected.environment !== "simulation");
+    const perpetual = market.value === "usdt_perpetual";
+    const bybitLive = remote && perpetual && selected.exchange === "bybit" && selected.environment === "live";
+    automatic.disabled = budget.disabled = !bybitLive;
+    const explicit = remote && !(bybitLive && automatic.checked);
+    const limits = remote && !(bybitLive && budget.checked);
+    mappings.disabled = !explicit;
+    mappings.required = explicit && enabled.checked;
+    maxOrder.disabled = !remote;
+    maxOrder.required = limits && enabled.checked;
+    maxPosition.disabled = !remote || !perpetual;
+    maxPosition.required = limits && perpetual && enabled.checked;
+    leverage.disabled = margin.disabled = !perpetual;
+    leverage.required = perpetual && enabled.checked;
     amount.disabled = mode.value === "signal_quantity";
     amount.required = !amount.disabled;
-  };
+  }
+  for (const control of [mode, account, market, enabled, automatic, budget]) control.onchange = refreshFields;
   if (route && !previous.quantity_mode) mode.value = "signal_quantity";
-  mode.onchange();
+  refreshFields();
   form.onsubmit = async event => {
     event.preventDefault();
     const selected = accounts.find(item => item.id === account.value);
@@ -218,16 +251,30 @@ function editStrategy(parent, accounts, route) {
       return;
     }
     if (enabled.checked && selected?.environment === "live" && !confirm("保存并启用实盘策略？")) return;
-    const binding = {...previous, ID: previous?.ID || "primary", Account: account.value, Market: market.value,
-      quantity_mode: mode.value, quantity_value: amount.disabled ? "" : amount.value};
-    if (!previous && selected?.exchange === "bybit" && market.value === "usdt_perpetual") binding.auto_bybit_symbol = true;
-    if (selected?.exchange !== "bybit") delete binding.auto_bybit_symbol;
-    if (market.value === "spot") {
-      delete binding.auto_bybit_symbol;
-      delete binding.margin_budget_only;
-      delete binding.margin_mode;
-      delete binding.leverage;
+    const bybitAutomatic = !automatic.disabled && automatic.checked;
+    const marginBudgetOnly = !budget.disabled && budget.checked;
+    if (enabled.checked && marginBudgetOnly && mode.value !== "balance_percent") {
+      message("仅使用保证金预算时，开仓数量模式须为余额百分比", true);
+      return;
     }
+    const symbols = Object.create(null);
+    if (!mappings.disabled) {
+      for (const line of mappings.value.split("\n").map(value => value.trim()).filter(Boolean)) {
+        const pair = line.split("=").map(value => value.trim());
+        if (pair.length !== 2 || !pair[0] || !pair[1] || Object.hasOwn(symbols, pair[0])) {
+          message("交易对映射格式有误或存在重复项", true);
+          return;
+        }
+        symbols[pair[0]] = pair[1];
+      }
+    }
+    const binding = {...previous, ID: previous?.ID || "primary", Account: account.value, Market: market.value,
+      quantity_mode: mode.value, quantity_value: amount.disabled ? "" : amount.value,
+      auto_bybit_symbol: bybitAutomatic, margin_budget_only: marginBudgetOnly, symbols,
+      max_order_notional: maxOrder.disabled ? "" : maxOrder.value.trim(),
+      max_position: maxPosition.disabled ? "" : maxPosition.value.trim(),
+      margin_mode: margin.disabled ? "" : margin.value,
+      leverage: leverage.disabled ? 0 : Number(leverage.value)};
     submit.disabled = true;
     try {
       await api("/api/v1/strategies" + (route ? "/" + encodeURIComponent(route.id) : ""),
