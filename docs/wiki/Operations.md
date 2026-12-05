@@ -34,3 +34,30 @@ ssh -N -L 127.0.0.1:8081:127.0.0.1:8081 ubuntu@服务器
 访问 `http://127.0.0.1:8081/`。概览显示网关状态、交易暂停和近期失败。策略页可填写策略 ID、选择单个账户和市场、配置数量并复制 TradingView 告警消息及 Webhook URL。新策略初始停用，保存后请妥善保管策略 Secret。编辑时留空 Secret 会保留原值。旧的多绑定策略继续通过管理 API 编辑。
 
 启用新路由前确认交易账户的市场和执行 Worker 已配置。若公网入口按路径放行，还需将该路由加入入口配置。管理台中的「网关已接收」表示信号已入库，订单是否成交以订单状态为准。普通告警在通知页查看，交易告警的飞书结果在信号详情查看。这里的飞书确认指机器人接口已受理。
+
+## HTTPS 管理台登录
+
+在网关的私有环境配置里设置 `TG_CONSOLE_ENABLED=1`、`TG_CONSOLE_ORIGIN=https://admin.example.com`，并保留现有 `TG_ADMIN_TOKEN`。域名需指向这台服务器，并在 Nginx 配置有效证书。
+
+使用服务相同的配置、数据库路径和服务用户，在 Bash 或 WSL 初始化首个管理员。密码从标准输入读取，终端不回显。
+
+```bash
+read -rsp '管理员密码: ' console_password
+printf '\n'
+printf '%s\n' "$console_password" | /path/to/trading-gateway -console-init-admin owner
+unset console_password
+```
+
+在**管理域名的 HTTPS 虚拟主机**使用以下转发配置。请将示例主机换成实际域名。该位置只管理后台，上游固定为本机管理台端口。
+
+```nginx
+location / {
+    proxy_pass http://127.0.0.1:8081;
+    proxy_set_header Host admin.example.com;
+    proxy_set_header X-Forwarded-Proto https;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For "";
+}
+```
+
+重启网关并加载 Nginx 配置后，在管理域名登录。所有后台用户都是管理员，可在「管理员与审计」新建、启停用户或重置密码。系统始终保留一个启用的管理员。停用用户和重置密码会撤销该用户的现有会话。未设置 `TG_CONSOLE_ORIGIN` 时保留 SSH 隧道模式，该模式仅用于可信本机和 SSH 访问。

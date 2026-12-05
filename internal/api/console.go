@@ -16,6 +16,10 @@ var consoleAssets embed.FS
 
 // Console is intended for a separate opt-in IPv4 loopback listener.
 func Console(admin http.Handler, db *sql.DB, token string, channels map[string][32]byte) http.Handler {
+	return consoleHandler(admin, db, token, channels, nil)
+}
+
+func consoleHandler(admin http.Handler, db *sql.DB, token string, channels map[string][32]byte, auth *consoleAuth) http.Handler {
 	assets, err := fs.Sub(consoleAssets, "console")
 	if err != nil {
 		panic(err)
@@ -25,6 +29,9 @@ func Console(admin http.Handler, db *sql.DB, token string, channels map[string][
 	mux.Handle("GET /{$}", static)
 	mux.Handle("GET /console.js", static)
 	mux.Handle("GET /console.css", static)
+	if auth != nil {
+		auth.register(mux)
+	}
 
 	forward := func(w http.ResponseWriter, r *http.Request) {
 		r = r.Clone(r.Context())
@@ -50,20 +57,41 @@ FROM simulated_accounts WHERE rowid > ? ORDER BY rowid LIMIT ?`, scanAccount))
 		host, port, hostErr := net.SplitHostPort(r.Host)
 		portNumber, portErr := strconv.ParseUint(port, 10, 16)
 		origin := r.Header.Get("Origin")
+		validHost := hostErr == nil && host == "127.0.0.1" && portErr == nil && portNumber != 0
+		expectedOrigin := "http://" + r.Host
+		if auth != nil {
+			validHost = r.Host == auth.host && r.Header.Get("X-Forwarded-Proto") == "https"
+			expectedOrigin = auth.origin
+			w.Header().Set("Strict-Transport-Security", "max-age=31536000")
+		}
 		if token == "" || peerErr != nil || !net.ParseIP(peer).IsLoopback() ||
-			hostErr != nil || host != "127.0.0.1" || portErr != nil || portNumber == 0 ||
+			!validHost ||
 			r.Header.Get("Sec-Fetch-Site") == "cross-site" ||
-			(origin != "" && origin != "http://"+r.Host) {
+			(origin != "" && origin != expectedOrigin) {
 			http.Error(w, "Forbidden", http.StatusForbidden)
 			return
 		}
 		switch r.URL.Path {
 		case "/", "/console.js", "/console.css":
+			if r.Method == http.MethodGet || r.Method == http.MethodHead {
+				mux.ServeHTTP(w, r)
+				return
+			}
+			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+			return
 		default:
 			if r.Header.Get("X-Gateway-Console") != "1" {
 				http.Error(w, "Forbidden", http.StatusForbidden)
 				return
 			}
+		}
+		if r.Method == http.MethodGet && r.URL.Path == "/console-api/mode" {
+			output(w, http.StatusOK, map[string]bool{"login_required": auth != nil})
+			return
+		}
+		if auth != nil {
+			auth.serve(w, r, mux)
+			return
 		}
 		mux.ServeHTTP(w, r)
 	})

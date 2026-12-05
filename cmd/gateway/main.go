@@ -6,6 +6,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -13,6 +14,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -29,17 +31,22 @@ import (
 
 func main() {
 	backup := flag.String("backup", "", "write a SQLite snapshot to a new file and exit")
+	initAdmin := flag.String("console-init-admin", "", "create the first console administrator with a password from stdin")
 	flag.Parse()
+	if *backup != "" && *initAdmin != "" {
+		fmt.Fprintln(os.Stderr, "choose either a backup or console administrator initialization")
+		os.Exit(2)
+	}
 	logger := slog.New(slog.NewJSONHandler(os.Stderr, nil))
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := run(ctx, logger, *backup); err != nil {
+	if err := run(ctx, logger, *backup, *initAdmin); err != nil {
 		logger.Error("gateway stopped", "error", err)
 		os.Exit(1)
 	}
 }
 
-func run(ctx context.Context, logger *slog.Logger, backup string) error {
+func run(ctx context.Context, logger *slog.Logger, backup, initAdmin string) error {
 	cfg, strategies, err := config.Load()
 	if err != nil {
 		return err
@@ -65,6 +72,13 @@ func run(ctx context.Context, logger *slog.Logger, backup string) error {
 		return err
 	}
 
+	if initAdmin != "" {
+		password, err := io.ReadAll(io.LimitReader(os.Stdin, 74))
+		if err != nil {
+			return err
+		}
+		return api.InitConsoleAdmin(ctx, db, initAdmin, strings.TrimSuffix(string(password), "\n"))
+	}
 	feishu, err := webhook.NewFeishuSender(db, os.Getenv("TG_FEISHU_WEBHOOK_URL"), os.Getenv("TG_FEISHU_SYMBOL_NAMES"))
 	if err != nil {
 		return err
@@ -256,12 +270,19 @@ func run(ctx context.Context, logger *slog.Logger, backup string) error {
 		if cfg.AdminToken == "" {
 			return errors.New("console requires the gateway admin token")
 		}
+		handler := api.Console(mux, db, cfg.AdminToken, cfg.NotificationDigests)
+		if origin := os.Getenv("TG_CONSOLE_ORIGIN"); origin != "" {
+			handler, err = api.WebConsole(mux, db, cfg.AdminToken, cfg.NotificationDigests, origin)
+			if err != nil {
+				return err
+			}
+		}
 		listener, err := net.Listen("tcp4", "127.0.0.1:8081")
 		if err != nil {
 			return fmt.Errorf("listen for console: %w", err)
 		}
 		console := &http.Server{
-			Handler:           api.Console(mux, db, cfg.AdminToken, cfg.NotificationDigests),
+			Handler:           handler,
 			ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second,
 			WriteTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second,
 		}

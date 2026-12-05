@@ -24,3 +24,5 @@ button:disabled { opacity: .6; cursor: default; }
 pre { white-space: pre-wrap; overflow-wrap: anywhere; background: #edf2f8; padding: .8rem; border-radius: .4rem; }
 #feedback:empty { display: none; }
 #feedback.error { color: #9b2226; }
+
+[hidden] { display: none !important; }

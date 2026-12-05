@@ -2,7 +2,11 @@
 
 const content = document.querySelector("#content");
 const feedback = document.querySelector("#feedback");
-const titles = {overview: "概览", strategies: "策略与路由", accounts: "交易账户", signals: "信号与订单", notifications: "通知"};
+let session = null;
+let requiresLogin = false;
+const nav = document.querySelector("nav");
+const logout = document.querySelector("#logout");
+const titles = {overview: "概览", strategies: "策略与路由", accounts: "交易账户", signals: "信号与订单", notifications: "通知", administration: "管理员与审计"};
 const labels = {
   live: "实盘", demo: "模拟盘", testnet: "测试网", simulation: "本地模拟", unknown: "未识别",
   spot: "现货", usdt_perpetual: "USDT 永续", pending: "待处理", processing: "处理中",
@@ -26,10 +30,22 @@ function message(text = "", error = false) {
 
 async function api(path, body, method = "GET") {
   const headers = {"X-Gateway-Console": "1"};
+  if (session && method !== "GET") headers["X-CSRF-Token"] = session.csrf;
   if (body !== undefined) headers["Content-Type"] = "application/json";
   const reply = await fetch(path, {method, headers, body: JSON.stringify(body)});
+  if (reply.status === 204) return null;
   const data = await reply.json();
-  if (!reply.ok) throw new Error(data.code || ("HTTP " + reply.status));
+  if (reply.status === 401 && data.code === "login_required" && path !== "/console-api/session") {
+    session = null;
+    renderLogin("会话已失效，请重新登录");
+  }
+  if (!reply.ok) throw new Error({
+    invalid_credentials: "用户名或密码有误",
+    login_rate_limited: "尝试次数过多，请稍后重试",
+    login_busy: "登录繁忙，请稍后重试",
+    invalid_password: "密码须为 12–72 字节",
+    admin_change_rejected: "无法执行该操作，系统须保留至少一个启用的管理员"
+  }[data.code] || data.code || ("HTTP " + reply.status));
   return data;
 }
 
@@ -364,9 +380,104 @@ async function trace(parent, id) {
   panel.scrollIntoView({block: "nearest"});
 }
 
+function renderLogin(reason = "") {
+  nav.hidden = true;
+  logout.hidden = true;
+  document.querySelector("#heading").textContent = "管理员登录";
+  message(reason);
+  const form = node("form", undefined, "panel");
+  const username = field(form, "用户名", input());
+  username.autocomplete = "username";
+  username.required = true;
+  const password = field(form, "密码", input("password"));
+  password.autocomplete = "current-password";
+  password.required = true;
+  const submit = node("button", "登录", "primary");
+  form.append(submit);
+  form.onsubmit = async event => {
+    event.preventDefault();
+    submit.disabled = true;
+    try {
+      session = await api("/console-api/login", {username: username.value, password: password.value}, "POST");
+      await render();
+    } catch (error) {
+      message(error.message, true);
+    } finally {
+      password.value = "";
+      submit.disabled = false;
+    }
+  };
+  content.replaceChildren(form);
+}
+
+async function administration(parent) {
+  const [users, records] = await Promise.all([api("/console-api/users"), all("/console-api/audit")]);
+  const form = node("form", undefined, "panel");
+  const username = field(form, "用户名", input());
+  username.required = true;
+  username.pattern = "[a-z0-9][a-z0-9_.\\-]{0,63}";
+  const operation = field(form, "操作", select([["create", "新建管理员"], ["reset", "重置密码"]]));
+  const password = field(form, "新密码", input("password"));
+  password.autocomplete = "new-password";
+  password.required = true;
+  password.minLength = 12;
+  const submit = node("button", "保存", "primary");
+  form.append(submit);
+
+  async function save(body) {
+    await api("/console-api/users", body, "POST");
+    if (body.username === session?.username && (body.operation === "reset" || body.operation === "disable")) {
+      session = null;
+      renderLogin("请重新登录");
+      return;
+    }
+    await render();
+    message("已保存");
+  }
+
+  form.onsubmit = async event => {
+    event.preventDefault();
+    submit.disabled = true;
+    try { await save({username: username.value, password: password.value, operation: operation.value}); }
+    catch (error) { message(error.message, true); }
+    finally {
+      password.value = "";
+      submit.disabled = false;
+    }
+  };
+  parent.append(form);
+  table(parent, ["管理员", "状态", "操作"], users.items.map(user => {
+    const controls = node("div", undefined, "actions");
+    controls.append(button("重置密码", () => {
+      username.value = user.username;
+      operation.value = "reset";
+      password.focus();
+    }), button(user.enabled ? "停用" : "启用", () => {
+      if (user.enabled && !confirm("停用管理员 " + user.username + "？")) return;
+      return save({username: user.username, operation: user.enabled ? "disable" : "enable"});
+    }));
+    return [user.username, user.enabled ? "启用" : "停用", controls];
+  }));
+  const actions = {admin_create: "新建管理员", admin_reset: "重置密码", admin_enable: "启用管理员",
+    admin_disable: "停用管理员", strategy_create: "新建策略", strategy_update: "修改策略",
+    strategy_update_and_rotate_secret: "修改策略及轮换 Secret"};
+  parent.append(node("h2", "最近操作记录"));
+  table(parent, ["时间（UTC）", "操作者", "操作", "对象", "结果"], records.reverse().map(record => [
+    record.created_at, record.actor, actions[record.operation] || record.operation, record.target,
+    record.result === "success" ? "成功" : "拒绝"
+  ]));
+}
+
 async function render() {
+  if (requiresLogin && !session) {
+    renderLogin();
+    return;
+  }
+  nav.hidden = false;
+  logout.hidden = !requiresLogin;
+  document.querySelector("#administration-link").hidden = !requiresLogin;
   const hash = location.hash.slice(1);
-  const page = Object.hasOwn(titles, hash) ? hash : "overview";
+  const page = Object.hasOwn(titles, hash) && (hash !== "administration" || requiresLogin) ? hash : "overview";
   document.querySelector("#heading").textContent = titles[page];
   for (const link of document.querySelectorAll("nav a")) {
     if (link.hash === "#" + page) link.setAttribute("aria-current", "page");
@@ -375,10 +486,28 @@ async function render() {
   message();
   const parent = node("div");
   content.replaceChildren(parent);
-  const pages = {overview, accounts, strategies, signals, notifications: target => signals(target, true)};
+  const pages = {overview, accounts, strategies, signals, administration, notifications: target => signals(target, true)};
   try { await pages[page](parent); }
   catch (error) { if (parent.isConnected) message(error.message, true); }
 }
 
-window.addEventListener("hashchange", render);
-render();
+logout.onclick = async () => {
+  try {
+    await api("/console-api/logout", {}, "POST");
+    session = null;
+    renderLogin("已退出登录");
+  } catch (error) { message(error.message, true); }
+};
+
+async function boot() {
+  try {
+    ({login_required: requiresLogin} = await api("/console-api/mode"));
+    if (requiresLogin) {
+      try { session = await api("/console-api/session"); }
+      catch (error) { if (error.message !== "login_required") throw error; }
+    }
+    window.addEventListener("hashchange", render);
+    await render();
+  } catch (error) { message(error.message, true); }
+}
+boot();

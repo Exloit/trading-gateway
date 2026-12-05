@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
@@ -67,13 +68,28 @@ func putStrategy(db *sql.DB, adminDigest [32]byte, notificationDigests map[strin
 			return
 		}
 		enabled := input.Enabled == nil || *input.Enabled
+		ctx := r.Context()
+		var dbWriter interface {
+			ExecContext(context.Context, string, ...any) (sql.Result, error)
+		} = db
+		var tx *sql.Tx
+		actor, _ := ctx.Value(consoleActorKey{}).(string)
+		if actor != "" {
+			tx, err = db.BeginTx(ctx, nil)
+			if err != nil {
+				unavailable(w)
+				return
+			}
+			defer tx.Rollback()
+			dbWriter = tx
+		}
 		var result sql.Result
 		if update {
-			result, err = db.ExecContext(r.Context(), `UPDATE strategies
+			result, err = dbWriter.ExecContext(ctx, `UPDATE strategies
     SET enabled=?,bindings=?,secret_digest=CASE WHEN ? THEN ? ELSE secret_digest END,updated_at=CURRENT_TIMESTAMP
     WHERE id=?`, enabled, string(routes), input.Secret != "", digest[:], input.ID)
 		} else {
-			result, err = db.ExecContext(r.Context(), `INSERT INTO strategies (id,enabled,secret_digest,bindings)
+			result, err = dbWriter.ExecContext(ctx, `INSERT INTO strategies (id,enabled,secret_digest,bindings)
      VALUES (?,?,?,?) ON CONFLICT(id) DO NOTHING`, input.ID, enabled, digest[:], string(routes))
 		}
 		if err != nil {
@@ -94,6 +110,23 @@ func putStrategy(db *sql.DB, adminDigest [32]byte, notificationDigests map[strin
 				status = http.StatusNotFound
 			} else {
 				status = http.StatusConflict
+			}
+		}
+		if tx != nil {
+			operation := "strategy_create"
+			if update {
+				operation = "strategy_update"
+				if input.Secret != "" {
+					operation = "strategy_update_and_rotate_secret"
+				}
+			}
+			if affected == 0 {
+				_ = tx.Rollback()
+				_, _ = db.ExecContext(ctx, "INSERT INTO console_audit (actor,operation,target,result) VALUES (?,?,?,'rejected')",
+					actor, operation, input.ID)
+			} else if err := logConsoleChange(ctx, tx, actor, operation, input.ID); err != nil || tx.Commit() != nil {
+				unavailable(w)
+				return
 			}
 		}
 		output(w, status, map[string]string{"id": input.ID})
