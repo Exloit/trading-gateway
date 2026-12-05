@@ -1,6 +1,7 @@
 package config
 
 import (
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
@@ -14,13 +15,19 @@ import (
 )
 
 type Config struct {
-	SimulatedAccounts   map[string]simulation.Account `yaml:"simulated_accounts"`
-	RemoteLeverageLimit bool                          `yaml:"-"`
-	AdminToken          string                        `yaml:"-"`
-	Listen              string                        `yaml:"listen"`
-	Database            string                        `yaml:"database"`
-	SignalWindowSeconds int                           `yaml:"signal_window_seconds"`
-	Strategies          map[string]Strategy           `yaml:"strategies"`
+	NotificationChannels map[string]NotificationChannel `yaml:"notification_channels"`
+	NotificationDigests  map[string][32]byte            `yaml:"-"`
+	SimulatedAccounts    map[string]simulation.Account  `yaml:"simulated_accounts"`
+	RemoteLeverageLimit  bool                           `yaml:"-"`
+	AdminToken           string                         `yaml:"-"`
+	Listen               string                         `yaml:"listen"`
+	Database             string                         `yaml:"database"`
+	SignalWindowSeconds  int                            `yaml:"signal_window_seconds"`
+	Strategies           map[string]Strategy            `yaml:"strategies"`
+}
+
+type NotificationChannel struct {
+	SecretEnv string `yaml:"secret_env"`
 }
 
 type Strategy struct {
@@ -98,6 +105,20 @@ func Load() (Config, map[string]webhook.Strategy, error) {
 			seen[binding.ID] = true
 		}
 		strategies[id] = webhook.Strategy{Secret: secret, Bindings: strategy.Bindings}
+	}
+	cfg.NotificationDigests = make(map[string][32]byte, len(cfg.NotificationChannels))
+	seenNotificationSecrets := make(map[[32]byte]bool)
+	for id, ch := range cfg.NotificationChannels {
+		secret := os.Getenv(ch.SecretEnv)
+		if !identifier.MatchString(id) || len(secret) < 32 || len(secret) > 1024 || secret == cfg.AdminToken {
+			return cfg, nil, fmt.Errorf("notification channel %q requires a valid ID and its own secret", id)
+		}
+		digest := sha256.Sum256([]byte(secret))
+		if seenNotificationSecrets[digest] {
+			return cfg, nil, errors.New("notification channels must use separate secrets")
+		}
+		seenNotificationSecrets[digest] = true
+		cfg.NotificationDigests[id] = digest
 	}
 	return cfg, strategies, nil
 }

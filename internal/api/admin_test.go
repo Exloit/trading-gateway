@@ -21,7 +21,7 @@ func TestPauseRequiresLocalAdminAndPersists(t *testing.T) {
 		t.Fatal(err)
 	}
 	mux := http.NewServeMux()
-	Register(mux, db, "example-admin-token", nil, nil)
+	Register(mux, db, "example-admin-token", nil, nil, nil)
 	send := func(path, addr, token string) int {
 		req := httptest.NewRequest("POST", path, nil)
 		req.RemoteAddr = addr

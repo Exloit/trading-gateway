@@ -68,27 +68,9 @@ func (f *FeishuSender) Tick(ctx context.Context, now time.Time) error {
 	if err := f.db.QueryRowContext(ctx, "SELECT strategy_id,payload FROM webhook_alerts WHERE id=?", alertID).Scan(&strategy, &payload); err != nil {
 		return err
 	}
-	var sig signal
-	if err := json.Unmarshal([]byte(payload), &sig); err != nil {
+	msg, err := f.formatAlert(strategy, payload)
+	if err != nil {
 		return err
-	}
-	msg := fmt.Sprintf("TradingGateway 已接收信号\n策略：%s\n标的：%s\n操作：%s\n信号：%s\n时间：%s",
-		strategy, sig.Symbol, sig.Action, sig.ID, sig.Timestamp.UTC().Format(time.RFC3339))
-	if sig.SourceTicker != "" {
-		name := f.symbolNames[sig.SourceTicker]
-		if name == "" {
-			name = sig.SourceName
-		}
-		if name != "" {
-			msg += "\n股票名称：" + name
-		}
-		msg += "\n来源代码：" + sig.SourceTicker
-	}
-	if sig.Reason != "" {
-		msg += "\n来源：" + sig.Reason
-	}
-	if sig.TriggerPrice != "" {
-		msg += "\n触发价格：" + sig.TriggerPrice
 	}
 	body, err := json.Marshal(map[string]any{"msg_type": "text", "content": map[string]string{"text": msg}})
 	if err != nil {
@@ -113,4 +95,48 @@ func (f *FeishuSender) Tick(ctx context.Context, now time.Time) error {
 	}
 	_, err = f.db.ExecContext(ctx, "UPDATE feishu_outbox SET sent_at_ms=? WHERE alert_id=?", time.Now().UnixMilli(), alertID)
 	return err
+}
+
+func (f *FeishuSender) formatAlert(strategy, payload string) (string, error) {
+	if channel, ok := strings.CutPrefix(strategy, notificationPrefix); ok {
+		var n notification
+		if err := json.Unmarshal([]byte(payload), &n); err != nil {
+			return "", err
+		}
+		msg := fmt.Sprintf("TradingView 普通告警\n频道：%s\n%s\n%s\n时间：%s", channel, n.Title, n.Message, n.Timestamp.Format(time.RFC3339))
+		if n.Symbol != "" {
+			msg += "\n标的：" + n.Symbol
+			name := f.symbolNames[n.Symbol]
+			if name == "" {
+				name = n.SourceName
+			}
+			if name != "" {
+				msg += "\n品种名称：" + name
+			}
+		}
+		return msg, nil
+	}
+	var sig signal
+	if err := json.Unmarshal([]byte(payload), &sig); err != nil {
+		return "", err
+	}
+	msg := fmt.Sprintf("TradingGateway 已接收信号\n策略：%s\n标的：%s\n操作：%s\n信号：%s\n时间：%s",
+		strategy, sig.Symbol, sig.Action, sig.ID, sig.Timestamp.UTC().Format(time.RFC3339))
+	if sig.SourceTicker != "" {
+		name := f.symbolNames[sig.SourceTicker]
+		if name == "" {
+			name = sig.SourceName
+		}
+		if name != "" {
+			msg += "\n股票名称：" + name
+		}
+		msg += "\n来源代码：" + sig.SourceTicker
+	}
+	if sig.Reason != "" {
+		msg += "\n来源：" + sig.Reason
+	}
+	if sig.TriggerPrice != "" {
+		msg += "\n触发价格：" + sig.TriggerPrice
+	}
+	return msg, nil
 }

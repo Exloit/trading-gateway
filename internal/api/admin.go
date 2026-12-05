@@ -17,7 +17,7 @@ import (
 	"trading-gateway/internal/testnet"
 )
 
-func Register(mux *http.ServeMux, db *sql.DB, token string, vault *security.Vault, liveAccounts map[string]LiveAccount) {
+func Register(mux *http.ServeMux, db *sql.DB, token string, vault *security.Vault, liveAccounts map[string]LiveAccount, notificationDigests map[string][32]byte) {
 	if token == "" {
 		return
 	}
@@ -46,8 +46,8 @@ func Register(mux *http.ServeMux, db *sql.DB, token string, vault *security.Vaul
   error_code FROM execution_tasks WHERE id > ? ORDER BY id LIMIT ?`, scanTask))
 	protected("GET /api/v1/strategies", list(db, `SELECT rowid,id,enabled,bindings,created_at,updated_at
   FROM strategies WHERE rowid > ? ORDER BY rowid LIMIT ?`, scanStrategy))
-	protected("POST /api/v1/strategies", putStrategy(db, expected, false))
-	protected("PUT /api/v1/strategies/{id}", putStrategy(db, expected, true))
+	protected("POST /api/v1/strategies", putStrategy(db, expected, notificationDigests, false))
+	protected("PUT /api/v1/strategies/{id}", putStrategy(db, expected, notificationDigests, true))
 	protected("GET /api/v1/accounts", list(db, `SELECT rowid, id, name, exchange, environment, network, portfolio_margin, enabled, created_at, updated_at
   FROM exchange_accounts WHERE rowid > ? ORDER BY rowid LIMIT ?`, scanAccount))
 	protected("POST /api/v1/accounts", putAccount(db, vault, false, liveAccounts))

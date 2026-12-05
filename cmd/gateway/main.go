@@ -75,6 +75,16 @@ func run(ctx context.Context, logger *slog.Logger, backup string) error {
 		return fmt.Errorf("seed strategies: %w", err)
 	}
 	mux := http.NewServeMux()
+	if len(cfg.NotificationDigests) > 0 {
+		if feishu == nil {
+			return errors.New("notification channels require a Feishu webhook")
+		}
+		notifications, err := webhook.NewNotifications(ctx, db, cfg.NotificationDigests, cfg.SignalWindow(), time.Now)
+		if err != nil {
+			return err
+		}
+		mux.Handle("POST /api/v1/notify/{channel_id}", notifications)
+	}
 	var vault *security.Vault
 	if key := os.Getenv("TG_MASTER_KEY"); key != "" {
 		vault, err = security.NewVault(key)
@@ -162,7 +172,7 @@ func run(ctx context.Context, logger *slog.Logger, backup string) error {
 		}
 		exchangeWorkers = append(exchangeWorkers, worker)
 	}
-	api.Register(mux, db, cfg.AdminToken, vault, liveAccounts)
+	api.Register(mux, db, cfg.AdminToken, vault, liveAccounts, cfg.NotificationDigests)
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		if err := db.PingContext(r.Context()); err != nil {

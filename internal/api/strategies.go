@@ -27,7 +27,7 @@ func scanStrategy(s scanner) (strategyEntry, error) {
 	return entry, err
 }
 
-func putStrategy(db *sql.DB, adminDigest [32]byte, update bool) http.HandlerFunc {
+func putStrategy(db *sql.DB, adminDigest [32]byte, notificationDigests map[string][32]byte, update bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var input struct {
 			ID       string            `json:"id"`
@@ -54,6 +54,12 @@ func putStrategy(db *sql.DB, adminDigest [32]byte, update bool) http.HandlerFunc
 			(update && input.Enabled == nil) {
 			output(w, http.StatusUnprocessableEntity, map[string]string{"code": "invalid_strategy"})
 			return
+		}
+		for _, notificationDigest := range notificationDigests {
+			if digest == notificationDigest {
+				output(w, http.StatusUnprocessableEntity, map[string]string{"code": "invalid_strategy"})
+				return
+			}
 		}
 		routes, err := json.Marshal(input.Bindings)
 		if err != nil {
