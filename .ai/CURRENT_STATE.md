@@ -17,3 +17,5 @@ Binance Portfolio Margin 的 USDT 永续 PAPI 已接入，并以生产密钥通�
 网关可配置飞书机器人通知。已接受的告警随订单任务一起排入 SQLite 通知队列，后台发送。
 
 飞书通知可按 TradingView 来源代码显示本地配置的中文名。配置表与本地 Pine 文件不提交 Git。
+
+TradingView 普通告警可通过独立频道进入网关，由飞书队列异步处理。频道 Secret 与交易策略分开，普通告警不生成订单任务。

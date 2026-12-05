@@ -19,3 +19,4 @@
 - GitHub Actions 47340931789 产物通过本地回归和部署后 Bybit Testnet、Binance Demo 永续百分比开仓与全平验收。飞书回执均确认。
 - GitHub Actions 47378864057 产物通过 Bybit 保证金预算模式回归、部署验证和 HTTPS 入口冒烟。实盘订单暂未触发。
 - GitHub Actions 47382876165 产物通过自动识别 Bybit 永续交易对回归、隔离 Webhook 验证和部署健康检查。
+- GitHub Actions 47539512696 产物通过普通告警隔离、本地回归和公网 HTTPS 到飞书的验收。无普通告警订单任务。

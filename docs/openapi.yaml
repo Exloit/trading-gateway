@@ -16,6 +16,33 @@ paths:
           description: Database reachable
         '503':
           description: Database unavailable
+  /api/v1/notify/{channel_id}:
+    post:
+      summary: Accept a notification without creating a trading task
+      parameters:
+        - {in: path, name: channel_id, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [secret, title, message, timestamp]
+              properties:
+                secret: {type: string, format: password}
+                alert_id: {type: string}
+                title: {type: string}
+                message: {type: string}
+                symbol: {type: string}
+                source_name: {type: string}
+                timestamp: {type: string, format: date-time}
+      responses:
+        '202': {description: Notification accepted and queued}
+        '200': {description: Duplicate notification}
+        '400': {description: Invalid JSON}
+        '401': {description: Unknown channel or invalid secret}
+        '422': {description: Invalid notification or timestamp}
+        '429': {description: Rate limit exceeded}
   /api/v1/webhook/{strategy_id}:
     post:
       security: []

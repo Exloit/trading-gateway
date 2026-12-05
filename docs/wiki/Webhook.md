@@ -1,5 +1,7 @@
 # TradingView 与 Webhook
 
+普通价格、指标和股票告警可使用独立的通知入口。它们继续使用飞书通知。 [普通告警配置](Notifications.md)
+
 在 TradingView 为策略创建新告警，选 **仅订单成交**，消息填 `{{strategy.order.alert_message}}`。Pine 里的 `alert_message` 应发送完整 JSON。修改脚本或输入后，重新创建告警以使用新配置。Webhook URL 为 `https://你的域名/api/v1/webhook/策略ID`。TradingView 的 Webhook 功能要求账户启用双重验证。 [TradingView 告警说明](https://www.tradingview.com/pine-script-docs/concepts/alerts/) · [Webhook 配置](https://www.tradingview.com/support/solutions/43000529348-how-to-configure-webhook-alerts/)
 
 下例是永续开多，时间和信号 ID 由发送方替换后再发出。

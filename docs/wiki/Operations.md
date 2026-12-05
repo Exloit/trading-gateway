@@ -1,6 +1,6 @@
 # 部署、管理和排错
 
-Linux 可用 systemd 运行 GitHub Actions 产物，使用服务用户和持久化 SQLite。首次启动会创建数据库。可用 `TG_CONFIG`、`TG_LISTEN`、`TG_DATABASE` 指定配置、监听地址和数据路径。默认监听回环地址。公网 HTTPS 代理只暴露 Webhook 路径。更多配置示例见仓库 README。 [部署说明](https://github.com/Exloit/trading-gateway#本地管理与-https)
+Linux 可用 systemd 运行 GitHub Actions 产物，使用服务用户和持久化 SQLite。首次启动会创建数据库。可用 `TG_CONFIG`、`TG_LISTEN`、`TG_DATABASE` 指定配置、监听地址和数据路径。默认监听回环地址。公网 HTTPS 代理只暴露配置过的交易 Webhook 和普通告警频道。更多配置示例见仓库 README。 [部署说明](https://github.com/Exloit/trading-gateway#本地管理与-https)
 
 本地管理接口需要 `Authorization: Bearer <Admin Token>`。用 `TG_ADMIN_TOKEN` 注入 Token，账户保存还需要由 32 字节随机值生成的 Base64 `TG_MASTER_KEY`。备份或重启时继续使用原来的主密钥。策略配置在首次启动时写入 SQLite，后续通过管理接口更新。 [OpenAPI](https://github.com/Exloit/trading-gateway/blob/main/docs/openapi.yaml)
 

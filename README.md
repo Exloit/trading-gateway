@@ -165,3 +165,5 @@ Webhooks 可以用字符串 `quantity_percent`（大于 0，最大 100）替换 
 Bybit 实盘 USDT 永续路由可单独配置 `margin_budget_only: true`，省略固定的 `max_order_notional` 和 `max_position`。开仓必须使用余额百分比，仍核对交易所杠杆、可用余额、方向和交易所的数量规则。100% 为下单预算，交易所仍可能因费用或价格变化拒单。
 
 Bybit 实盘永续可配置 `auto_bybit_symbol: true` 并省略 `symbols`，从信号解析目标 USDT 永续合约。支持如 `SOLUSDT`、`BYBIT:SOLUSDT.P` 与 `SOL/USDT:USDT`。交易所合约状态和实际杠杆仍会核对。
+
+普通 TradingView 告警可发送至 `POST /api/v1/notify/{channel_id}`。在 YAML 的 `notification_channels` 为频道指定独立 Secret 环境变量，并开启飞书通知。告警保存后异步发送，不创建订单任务。 [普通告警手册](docs/wiki/Notifications.md)

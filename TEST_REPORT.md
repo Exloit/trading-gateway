@@ -195,3 +195,7 @@ OKX 模拟盘需补齐凭证。三家交易所的 USDT 永续真实执行链路�
 [GitHub Actions 47382876165](https://github.com/Exloit/trading-gateway/actions/runs/47382876165) 产物通过本地校验、业务和适配器回归。隔离进程通过 Webhook 验证 SOL 的三种常见写法，拒绝非 USDT 合约代码和未开启自动识别的路由。执行层回归验证 Bybit 实盘解析结果，且其他交易所无法使用此配置。生产只读查询确认 BTCUSDT、SOLUSDT 是可交易的 USDT 永续，并核对单向持仓和 1 倍杠杆。
 
 已部署新版并验证公网 HTTPS，指定实盘策略切换至自动识别后恢复原执行状态。本轮未发送真实交易告警。
+
+## TradingView 普通告警入口
+
+[GitHub Actions 47539512696](https://github.com/Exloit/trading-gateway/actions/runs/47539512696) 产物下载后通过本地校验、业务包和适配器测试。部署后用公网 HTTPS 验证普通告警先返回 202，重复请求返回 200，飞书收到一份成功回执，SQLite 无对应订单任务。普通频道 Secret 访问实盘交易入口返回 401，携带额外下单字段的普通告警返回 400。部署保留实盘策略和暂停设置。来信由 curl 发送，TradingView 实际触发留待平台联测。

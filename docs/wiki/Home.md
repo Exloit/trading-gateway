@@ -17,6 +17,7 @@ TradingGateway 接收 TradingView 告警，持久化到 SQLite，并按策略绑
 
 - [快速开始](Quick-Start.md)
 - [TradingView 与 Webhook](Webhook.md)
+- [普通告警与飞书](Notifications.md)
 - [账户、路由和数量](Accounts-and-Sizing.md)
 - [部署、管理和排错](Operations.md)
 - [测试与验收](Testing.md)
