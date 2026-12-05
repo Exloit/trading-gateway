@@ -166,12 +166,12 @@ func consoleTrace(db *sql.DB) http.HandlerFunc {
 		var trace string
 		err = db.QueryRowContext(r.Context(), `SELECT json_object(
   'id',a.id,'strategy_id',a.strategy_id,'signal_id',a.signal_id,'received_at_ms',a.received_at_ms,'payload',json(a.payload),
-  'notification',CASE WHEN f.alert_id IS NOT NULL THEN json_object(
+  'notification',json(CASE WHEN f.alert_id IS NOT NULL THEN json_object(
     'attempts',f.attempts,'sent_at_ms',f.sent_at_ms,'status',CASE
       WHEN f.sent_at_ms IS NOT NULL THEN 'sent'
       WHEN f.attempts>=5 AND f.available_at_ms<=unixepoch()*1000 THEN 'failed'
-      ELSE 'pending' END) END,
-  'tasks',(SELECT json_group_array(json_object(
+      ELSE 'pending' END) END),
+  'tasks',json((SELECT json_group_array(json_object(
     'id',t.id,'parent_task_id',t.reversal_parent_id,'account_id',t.account_id,'environment',coalesce(e.environment,CASE WHEN s.id IS NOT NULL THEN 'simulation' END),'market',t.market,
     'status',t.status,'error_code',t.error_code,'order_status',coalesce(i.status,o.status),
     'order_id',coalesce(nullif(i.exchange_order_id,''),o.client_order_id),
@@ -180,7 +180,7 @@ func consoleTrace(db *sql.DB) http.HandlerFunc {
     FROM execution_tasks t LEFT JOIN exchange_accounts e ON e.id=t.account_id
     LEFT JOIN simulated_accounts s ON s.id=t.account_id
     LEFT JOIN execution_intents i ON i.task_id=t.id LEFT JOIN orders o ON o.task_id=t.id
-    WHERE t.alert_id=a.id))
+    WHERE t.alert_id=a.id)))
 FROM webhook_alerts a LEFT JOIN feishu_outbox f ON f.alert_id=a.id WHERE a.id=?`, id).Scan(&trace)
 		if err == sql.ErrNoRows {
 			output(w, http.StatusNotFound, map[string]string{"code": "alert_not_found"})

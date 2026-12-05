@@ -3,11 +3,11 @@ package api
 import (
 	"context"
 	"encoding/json"
-	"path/filepath"
-
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"testing"
+
 	"trading-gateway/internal/storage"
 )
 
