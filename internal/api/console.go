@@ -66,7 +66,6 @@ FROM simulated_accounts WHERE rowid > ? ORDER BY rowid LIMIT ?`, scanAccount))
 		}
 		if token == "" || peerErr != nil || !net.ParseIP(peer).IsLoopback() ||
 			!validHost ||
-			r.Header.Get("Sec-Fetch-Site") == "cross-site" ||
 			(origin != "" && origin != expectedOrigin) {
 			http.Error(w, "Forbidden", http.StatusForbidden)
 			return
@@ -80,7 +79,7 @@ FROM simulated_accounts WHERE rowid > ? ORDER BY rowid LIMIT ?`, scanAccount))
 			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 			return
 		default:
-			if r.Header.Get("X-Gateway-Console") != "1" {
+			if r.Header.Get("Sec-Fetch-Site") == "cross-site" || r.Header.Get("X-Gateway-Console") != "1" {
 				http.Error(w, "Forbidden", http.StatusForbidden)
 				return
 			}

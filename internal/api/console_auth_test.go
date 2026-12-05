@@ -45,6 +45,16 @@ func TestWebConsoleAuthentication(t *testing.T) {
 		handler.ServeHTTP(res, req)
 		return res
 	}
+	navigation := httptest.NewRequest("GET", "https://admin.example/", nil)
+	navigation.RemoteAddr = "127.0.0.1:1234"
+	navigation.Header.Set("Sec-Fetch-Site", "cross-site")
+	navigation.Header.Set("X-Forwarded-Proto", "https")
+	shell := httptest.NewRecorder()
+	handler.ServeHTTP(shell, navigation)
+	if shell.Code != 200 {
+		t.Fatalf("opening a link to the login page: %d", shell.Code)
+	}
+
 	const origin = "https://admin.example"
 	if response := request("GET", "/api/v1/accounts", "", "", "", nil); response.Code != 401 {
 		t.Fatalf("unauthenticated: %d", response.Code)
