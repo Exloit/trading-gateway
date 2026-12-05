@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -250,7 +251,23 @@ func run(ctx context.Context, logger *slog.Logger, backup string) error {
 		stopWorker()
 		workers.Wait()
 	}()
-	serverErr := make(chan error, 1)
+	serverErr := make(chan error, 2)
+	if os.Getenv("TG_CONSOLE_ENABLED") == "1" {
+		if cfg.AdminToken == "" {
+			return errors.New("console requires the gateway admin token")
+		}
+		listener, err := net.Listen("tcp4", "127.0.0.1:8081")
+		if err != nil {
+			return fmt.Errorf("listen for console: %w", err)
+		}
+		console := &http.Server{
+			Handler:           api.Console(mux, db, cfg.AdminToken, cfg.NotificationDigests),
+			ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second,
+			WriteTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second,
+		}
+		defer console.Close()
+		go func() { serverErr <- console.Serve(listener) }()
+	}
 	go func() { serverErr <- server.ListenAndServe() }()
 	logger.Info("gateway starting", "address", addr)
 	select {

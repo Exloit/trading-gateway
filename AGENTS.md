@@ -1,6 +1,6 @@
 # TradingGateway 开发指南
 
-TradingGateway 是个人用 TradingView 告警执行网关，采用 Go、SQLite 和官方 CCXT Go SDK。保持模块化单体，无前端、独立策略引擎或独立风控引擎。
+TradingGateway 是个人用 TradingView 告警执行网关，采用 Go、SQLite 和官方 CCXT Go SDK。保持模块化单体，管理台与网关同进程，保留独立本地监听。无独立策略引擎或独立风控引擎。
 
 开始开发前阅读 .ai 中的 PROJECT_CONTEXT、REQUIREMENTS、ARCHITECTURE、CURRENT_STATE、SECURITY_RULES，以及相关 ADR 和会话记录。检查 Git 状态及现有实现。
 
