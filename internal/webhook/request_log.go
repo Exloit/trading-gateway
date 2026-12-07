@@ -198,7 +198,13 @@ func (l *RequestLog) prune(now time.Time, capacity int64) error {
 		if l.file != nil && path == l.file.Name() {
 			continue
 		}
-		if now.Sub(file.ModTime()) >= requestLogRetention || total > capacity {
+		bucketStart := file.ModTime()
+		if name := strings.TrimPrefix(file.Name(), "webhook-"); len(name) >= len(time.DateOnly) {
+			if date, err := time.Parse(time.DateOnly, name[:len(time.DateOnly)]); err == nil {
+				bucketStart = date
+			}
+		}
+		if now.Sub(bucketStart) >= requestLogRetention || total > capacity {
 			if err := os.Remove(path); err != nil {
 				return err
 			}
