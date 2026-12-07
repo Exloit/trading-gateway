@@ -106,6 +106,7 @@ func NewPersistent(db *sql.DB, window time.Duration, now func() time.Time, queue
 }
 
 func (h *receiver) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	diagnostic := startDiagnostic(w, r, "trade")
 	var body struct {
 		Secret string `json:"secret"`
 		signal
@@ -113,40 +114,45 @@ func (h *receiver) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&body); err != nil {
-		rejectJSON(w, err)
+		diagnostic.rejectJSON(w, err, decoder.InputOffset())
 		return
 	}
 	if err := decoder.Decode(new(json.RawMessage)); err != io.EOF {
-		rejectJSON(w, err)
+		diagnostic.rejectJSON(w, err, decoder.InputOffset())
 		return
 	}
 
 	id := r.PathValue("strategy_id")
 	expected, bindings, exists, err := h.lookup(r.Context(), id)
 	if err != nil {
-		respond(w, http.StatusServiceUnavailable, "storage_unavailable")
+		diagnostic.reject(w, http.StatusServiceUnavailable, "storage_unavailable", "strategy_lookup_failed", "", 0)
 		return
 	}
 	supplied := sha256.Sum256([]byte(body.Secret))
 	match := subtle.ConstantTimeCompare(supplied[:], expected[:])
 	if match != 1 || !exists {
-		respond(w, http.StatusUnauthorized, "unauthorized")
+		diagnostic.reject(w, http.StatusUnauthorized, "unauthorized", "authentication_failed", "", 0)
 		return
 	}
+	diagnostic.route = id
 	now := h.now().UTC()
 	if !h.allow(id, now) {
 		w.Header().Set("Retry-After", "60")
-		respond(w, http.StatusTooManyRequests, "rate_limited")
+		diagnostic.reject(w, http.StatusTooManyRequests, "rate_limited", "route_rate_limit", "", 0)
 		return
 	}
-	if !body.signal.valid(bindings) || now.Sub(body.Timestamp) > h.window || body.Timestamp.Sub(now) > 30*time.Second {
-		respond(w, http.StatusUnprocessableEntity, "invalid_signal")
+	if reason := timestampIssue(body.Timestamp, now, h.window); reason != "" {
+		diagnostic.reject(w, http.StatusUnprocessableEntity, "invalid_signal", reason, "timestamp", 0)
+		return
+	}
+	if !body.signal.valid(bindings) {
+		diagnostic.reject(w, http.StatusUnprocessableEntity, "invalid_signal", "signal_validation_failed", "", 0)
 		return
 	}
 	body.Timestamp = body.Timestamp.UTC()
 	duplicate, err := h.persist(r.Context(), id, body.signal, bindings, now)
 	if err != nil {
-		respond(w, http.StatusServiceUnavailable, "storage_unavailable")
+		diagnostic.reject(w, http.StatusServiceUnavailable, "storage_unavailable", "alert_store_failed", "", 0)
 		return
 	}
 	if duplicate {
@@ -154,15 +160,6 @@ func (h *receiver) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	respond(w, http.StatusAccepted, "accepted")
-}
-
-func rejectJSON(w http.ResponseWriter, err error) {
-	var tooLarge *http.MaxBytesError
-	if errors.As(err, &tooLarge) {
-		respond(w, http.StatusRequestEntityTooLarge, "body_too_large")
-		return
-	}
-	respond(w, http.StatusBadRequest, "invalid_json")
 }
 
 func respond(w http.ResponseWriter, status int, code string) {

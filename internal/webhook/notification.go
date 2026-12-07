@@ -49,6 +49,12 @@ func NewNotifications(ctx context.Context, db *sql.DB, channels map[string][32]b
 }
 
 func (h *notificationReceiver) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	diagnostic := startDiagnostic(w, r, "notification")
+	channel := r.PathValue("channel_id")
+	expected, exists := h.channels[channel]
+	if exists {
+		diagnostic.route = channel
+	}
 	var body struct {
 		Secret string `json:"secret"`
 		notification
@@ -56,38 +62,51 @@ func (h *notificationReceiver) ServeHTTP(w http.ResponseWriter, r *http.Request)
 	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&body); err != nil {
-		rejectJSON(w, err)
+		diagnostic.rejectJSON(w, err, decoder.InputOffset())
 		return
 	}
 	if err := decoder.Decode(new(json.RawMessage)); err != io.EOF {
-		rejectJSON(w, err)
+		diagnostic.rejectJSON(w, err, decoder.InputOffset())
 		return
 	}
-	channel := r.PathValue("channel_id")
-	expected, exists := h.channels[channel]
 	supplied := sha256.Sum256([]byte(body.Secret))
 	if subtle.ConstantTimeCompare(supplied[:], expected[:]) != 1 || !exists {
-		respond(w, http.StatusUnauthorized, "unauthorized")
+		diagnostic.reject(w, http.StatusUnauthorized, "unauthorized", "authentication_failed", "", 0)
 		return
 	}
 	now := h.now().UTC()
 	if !h.limiter.allow(channel, now) {
 		w.Header().Set("Retry-After", "60")
-		respond(w, http.StatusTooManyRequests, "rate_limited")
+		diagnostic.reject(w, http.StatusTooManyRequests, "rate_limited", "route_rate_limit", "", 0)
 		return
 	}
 	n := body.notification
 	n.Title, n.Message, n.SourceName = strings.TrimSpace(n.Title), strings.TrimSpace(n.Message), strings.TrimSpace(n.SourceName)
-	if n.Timestamp.IsZero() || now.Sub(n.Timestamp) > h.window || n.Timestamp.Sub(now) > 30*time.Second ||
-		n.Title == "" || len(n.Title) > 240 || n.Message == "" || len(n.Message) > 2000 || len(n.SourceName) > 240 ||
-		(n.Symbol != "" && !sourceTickerPattern.MatchString(n.Symbol)) || (n.ID != "" && !identifier.MatchString(n.ID)) {
-		respond(w, http.StatusUnprocessableEntity, "invalid_notification")
+	if reason := timestampIssue(n.Timestamp, now, h.window); reason != "" {
+		diagnostic.reject(w, http.StatusUnprocessableEntity, "invalid_notification", reason, "timestamp", 0)
+		return
+	}
+	field := ""
+	switch {
+	case n.Title == "" || len(n.Title) > 240:
+		field = "title"
+	case n.Message == "" || len(n.Message) > 2000:
+		field = "message"
+	case len(n.SourceName) > 240:
+		field = "source_name"
+	case n.Symbol != "" && !sourceTickerPattern.MatchString(n.Symbol):
+		field = "symbol"
+	case n.ID != "" && !identifier.MatchString(n.ID):
+		field = "alert_id"
+	}
+	if field != "" {
+		diagnostic.reject(w, http.StatusUnprocessableEntity, "invalid_notification", "invalid_field", field, 0)
 		return
 	}
 	n.Timestamp = n.Timestamp.UTC()
 	duplicate, err := h.persist(r.Context(), channel, n, now)
 	if err != nil {
-		respond(w, http.StatusServiceUnavailable, "storage_unavailable")
+		diagnostic.reject(w, http.StatusServiceUnavailable, "storage_unavailable", "alert_store_failed", "", 0)
 		return
 	}
 	if duplicate {

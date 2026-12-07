@@ -31,3 +31,13 @@ notification_channels:
 ```
 
 频道 Secret 至少 32 字节，与交易策略及管理 Token 分开。配置现有的 `TG_FEISHU_WEBHOOK_URL`，并在 HTTPS 反代放行所用频道。通过本地管理接口的告警列表观察普通告警，来源标识为 `notify:频道ID`。自动交易继续使用原 Webhook 路径。 [交易 Webhook](Webhook.md)
+
+## 排查 Webhook 请求失败
+
+网关为每个 Webhook 响应添加 `X-Request-ID`。遇到失败时，按请求 ID 或触发时间查看网关服务日志。
+
+```bash
+sudo journalctl -u trading-gateway --since "15 minutes ago" -o cat
+```
+
+查找 `webhook rejected`。记录包含入口类型、HTTP 状态、拒绝原因、Content-Type、请求长度，以及可以确认的频道、字段或 JSON 偏移。比如 `unknown_field` 和 `field=signal_id` 表示通知入口收到了交易消息中的字段，`invalid_timestamp` 表示时间戳无法解析。日志不记录请求正文、字段值及 Secret。
