@@ -91,6 +91,14 @@ func run(ctx context.Context, logger *slog.Logger, backup, initAdmin string) err
 		return fmt.Errorf("seed strategies: %w", err)
 	}
 	mux := http.NewServeMux()
+	wrapWebhook := func(handler http.Handler) http.Handler { return handler }
+	var requestLog *webhook.RequestLog
+	if os.Getenv("TG_WEBHOOK_REQUEST_LOG") == "1" {
+		requestLog = webhook.NewRequestLog(filepath.Join(filepath.Dir(path), "webhook-requests"), logger)
+		defer requestLog.Close()
+		requestLog.Prune(time.Now())
+		wrapWebhook = requestLog.Wrap
+	}
 	if len(cfg.NotificationDigests) > 0 {
 		if feishu == nil {
 			return errors.New("notification channels require a Feishu webhook")
@@ -99,7 +107,7 @@ func run(ctx context.Context, logger *slog.Logger, backup, initAdmin string) err
 		if err != nil {
 			return err
 		}
-		mux.Handle("POST /api/v1/notify/{channel_id}", notifications)
+		mux.Handle("POST /api/v1/notify/{channel_id}", wrapWebhook(notifications))
 	}
 	var vault *security.Vault
 	if key := os.Getenv("TG_MASTER_KEY"); key != "" {
@@ -198,7 +206,7 @@ func run(ctx context.Context, logger *slog.Logger, backup, initAdmin string) err
 		}
 		fmt.Fprintln(w, `{"status":"ok"}`)
 	})
-	mux.Handle("POST /api/v1/webhook/{strategy_id}", webhook.NewPersistent(db, cfg.SignalWindow(), time.Now, feishu != nil))
+	mux.Handle("POST /api/v1/webhook/{strategy_id}", wrapWebhook(webhook.NewPersistent(db, cfg.SignalWindow(), time.Now, feishu != nil)))
 	addr := cfg.Listen
 	server := &http.Server{
 		Addr: addr, Handler: mux, ReadHeaderTimeout: 5 * time.Second,
@@ -206,6 +214,20 @@ func run(ctx context.Context, logger *slog.Logger, backup, initAdmin string) err
 	}
 	workerCtx, stopWorker := context.WithCancel(ctx)
 	var workers sync.WaitGroup
+	if requestLog != nil {
+		workers.Go(func() {
+			ticker := time.NewTicker(time.Hour)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-workerCtx.Done():
+					return
+				case now := <-ticker.C:
+					requestLog.Prune(now)
+				}
+			}
+		})
+	}
 	if feishu != nil {
 		workers.Go(func() {
 			ticker := time.NewTicker(time.Second)

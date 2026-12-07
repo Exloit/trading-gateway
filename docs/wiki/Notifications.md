@@ -41,3 +41,9 @@ sudo journalctl -u trading-gateway --since "15 minutes ago" -o cat
 ```
 
 查找 `webhook rejected`。记录包含入口类型、HTTP 状态、拒绝原因、Content-Type、请求长度，以及可以确认的频道、字段或 JSON 偏移。比如 `unknown_field` 和 `field=signal_id` 表示通知入口收到了交易消息中的字段，`invalid_timestamp` 表示时间戳无法解析。日志不记录请求正文、字段值及 Secret。
+
+### 本地原始请求日志
+
+设置 `TG_WEBHOOK_REQUEST_LOG=1` 后，网关把交易和通知 Webhook 的请求写入数据库同目录下的 `webhook-requests/`。每行是一条 JSON 记录，包含请求 ID、UTC 收件时间、请求路径、Content-Type、请求长度、HTTP 状态和正文。正文保留原始换行及字段值。非 UTF-8 字节以 `body_base64` 表示。超过 8 KiB 的正文会标记截断。通过请求 ID 可关联服务日志里的拒绝原因。
+
+这是受限的**明文日志**，正文内的 Webhook Secret 会保留。目录和文件权限限制为服务账号可访问，可由运维人员通过 SSH 和 sudo 查阅。日志按 UTC 日期和 10 MiB 分片，最长保留 7 天，总量上限 100 MiB，容量不足时先删最旧的分片。写入失败只在服务日志报警，网关仍按原流程处理交易。已被 Nginx 拒绝的请求只能在 Nginx 侧查看。
