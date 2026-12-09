@@ -41,8 +41,24 @@ func TestIngestion(t *testing.T) {
 	if got := send("wrong", "bad", "buy", now); got != 401 {
 		t.Fatalf("invalid secret returned %d", got)
 	}
-	if got := send(secret, "old", "buy", now.Add(-2*time.Minute)); got != 422 {
-		t.Fatalf("old signal returned %d", got)
+	for id, timestamp := range map[string]time.Time{
+		"old":    now.Add(-3 * time.Hour),
+		"future": now.Add(time.Hour),
+	} {
+		if got := send(secret, id, "buy", timestamp); got != 202 {
+			t.Fatalf("%s signal returned %d", id, got)
+		}
+		var received, expires int64
+		if err := db.QueryRow("SELECT received_at_ms, expires_at_ms FROM webhook_alerts WHERE signal_id=?", id).
+			Scan(&received, &expires); err != nil {
+			t.Fatal(err)
+		}
+		if received != now.UnixMilli() || expires != now.Add(time.Minute).UnixMilli() {
+			t.Fatalf("%s signal used the wrong queue lifetime: %d to %d", id, received, expires)
+		}
+	}
+	if got := send(secret, "old", "buy", now); got != 200 {
+		t.Fatalf("duplicate old signal returned %d", got)
 	}
 	var wg sync.WaitGroup
 	for range 8 {
@@ -53,8 +69,8 @@ func TestIngestion(t *testing.T) {
 		})
 	}
 	wg.Wait()
-	assertCount(t, db, "SELECT COUNT(*) FROM webhook_alerts", 1)
-	assertCount(t, db, "SELECT COUNT(*) FROM execution_tasks", 2)
+	assertCount(t, db, "SELECT COUNT(*) FROM webhook_alerts", 3)
+	assertCount(t, db, "SELECT COUNT(*) FROM execution_tasks", 6)
 	assertCount(t, db, "SELECT COUNT(*) FROM webhook_alerts WHERE instr(payload, 'secret') > 0", 0)
 	if _, err := db.Exec("CREATE TRIGGER reject_task BEFORE INSERT ON execution_tasks BEGIN SELECT RAISE(ABORT,'test'); END"); err != nil {
 		t.Fatal(err)
@@ -62,7 +78,7 @@ func TestIngestion(t *testing.T) {
 	if got := send(secret, "rollback", "buy", now); got != 503 {
 		t.Fatalf("write failure returned %d", got)
 	}
-	assertCount(t, db, "SELECT COUNT(*) FROM webhook_alerts", 1)
+	assertCount(t, db, "SELECT COUNT(*) FROM webhook_alerts", 3)
 }
 
 func assertCount(t *testing.T, db *sql.DB, query string, want int) {

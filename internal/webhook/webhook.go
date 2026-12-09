@@ -141,10 +141,6 @@ func (h *receiver) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		diagnostic.reject(w, http.StatusTooManyRequests, "rate_limited", "route_rate_limit", "", 0)
 		return
 	}
-	if reason := timestampIssue(body.Timestamp, now, h.window); reason != "" {
-		diagnostic.reject(w, http.StatusUnprocessableEntity, "invalid_signal", reason, "timestamp", 0)
-		return
-	}
 	if !body.signal.valid(bindings) {
 		diagnostic.reject(w, http.StatusUnprocessableEntity, "invalid_signal", "signal_validation_failed", "", 0)
 		return
@@ -253,7 +249,7 @@ func (h *receiver) persist(ctx context.Context, strategy string, s signal, bindi
 	var id int64
 	err = tx.QueryRowContext(ctx, `INSERT INTO webhook_alerts (strategy_id, signal_id, payload, received_at_ms, expires_at_ms)
    VALUES (?, ?, ?, ?, ?) ON CONFLICT(strategy_id, signal_id) DO NOTHING RETURNING id`,
-		strategy, s.ID, string(payload), now.UnixMilli(), s.Timestamp.Add(h.window).UnixMilli()).Scan(&id)
+		strategy, s.ID, string(payload), now.UnixMilli(), now.Add(h.window).UnixMilli()).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return true, nil
 	}
