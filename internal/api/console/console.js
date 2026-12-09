@@ -337,17 +337,13 @@ function editStrategy(parent, accounts, route) {
   parent.append(form);
 }
 
-async function recoveryPanel(parent) {
-  const {candidate} = await api("/console-api/order-recovery");
-  if (!candidate) return;
-  const panel = node("div", undefined, "panel");
+function recoveryButton(candidate, parent) {
   const capped = candidate.open_budget_cap && Number(candidate.quantity_percent) > candidate.open_budget_cap;
   let sizing = candidate.quantity || (candidate.quantity_percent ? candidate.quantity_percent + "% 可用资金" : "按策略配置");
   if (capped) sizing = "开仓按 " + candidate.open_budget_cap + "% 可用保证金（原信号 " + candidate.quantity_percent + "%）";
   else if (!candidate.quantity_percent && candidate.open_budget_cap) sizing += "，开仓最多 " + candidate.open_budget_cap + "%";
   const details = [candidate.strategy, candidate.account, candidate.symbol, candidate.action, sizing].join(" · ");
-  panel.append(node("h2", "可补下单的最新信号"), node("p", time(candidate.received_at)), node("p", details));
-  panel.append(button("补下单", () => {
+  return button("补下单", () => {
     const dialog = node("dialog", undefined, "recovery-dialog");
     dialog.setAttribute("aria-labelledby", "recovery-title");
     const heading = node("h2", "确认补下单");
@@ -394,14 +390,12 @@ async function recoveryPanel(parent) {
     dialog.addEventListener("cancel", event => { if (submit.disabled) event.preventDefault(); });
     dialog.addEventListener("close", () => dialog.remove(), {once: true});
     dialog.append(heading, node("p", details), node("p", "数量沿用原信号及当前策略规则，由网关在提交时计算。"), form);
-    panel.append(dialog);
+    parent.append(dialog);
     dialog.showModal();
-  }, true));
-  parent.append(panel);
+  }, true);
 }
 
 async function signals(parent, notify) {
-  if (!notify && orderRecovery) await recoveryPanel(parent);
   if (notify) {
     const {channels} = await api("/console-api/overview");
     const origin = baseURL(parent);
@@ -419,17 +413,36 @@ async function signals(parent, notify) {
   const detail = node("div");
   parent.append(form, results, detail);
   let query = new URLSearchParams();
+  let accepted = [];
+  let rejected = [];
   async function load(before = "") {
     const params = new URLSearchParams(query);
     if (before) params.set("before", before);
-    const {items} = await api("/console-api/signals?" + params);
+    const [page, failures] = await Promise.all([
+      api("/console-api/signals?" + params),
+      !notify && orderRecovery && !before ? api("/console-api/order-recovery?" + query) : null
+    ]);
+    accepted = before && !notify ? accepted.concat(page.items) : page.items;
+    if (!before) rejected = failures?.items ?? [];
     results.replaceChildren();
     detail.replaceChildren();
-    table(results, ["收到时间", notify ? "通道" : "策略", "交易对", notify ? "标题" : "动作", "信号 ID", "操作"],
-      items.map(item => [time(item.received_at_ms), notify ? item.strategy_id.slice(7) : item.strategy_id,
-        item.payload.symbol, notify ? item.payload.title : item.payload.action, item.signal_id,
-        button("查看详情", () => trace(detail, item.id))]));
-    if (items.length === 50) results.append(button("更早记录", () => load(items.at(-1).id)));
+    if (notify) {
+      table(results, ["收到时间", "通道", "交易对", "标题", "信号 ID", "操作"],
+        accepted.map(item => [time(item.received_at_ms), item.strategy_id.slice(7), item.payload.symbol,
+          item.payload.title, item.signal_id, button("查看详情", () => trace(detail, item.id))]));
+    } else {
+      const normal = accepted.map(item => ({at: item.received_at_ms, cells: [
+        time(item.received_at_ms), item.strategy_id, item.payload.symbol, item.payload.action, item.signal_id,
+        "已接收", button("查看详情", () => trace(detail, item.id))
+      ]}));
+      const failed = rejected.map(item => ({at: item.received_at_ms, cells: [
+        time(item.received_at_ms), item.strategy_id, item.symbol, item.action, item.signal_id,
+        "入队前失败", item.recovery ? recoveryButton(item.recovery, parent) : "—"
+      ]}));
+      const rows = normal.concat(failed).sort((a,b) => b.at-a.at);
+      table(results, ["收到时间", "策略", "交易对", "动作", "信号 ID", "收件状态", "操作"], rows.map(row => row.cells));
+    }
+    if (page.items.length === 50) results.append(button("更早记录", () => load(page.items.at(-1).id)));
     if (before) results.append(button("回到最新", () => load()));
   }
   function apply() {

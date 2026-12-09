@@ -43,6 +43,10 @@ func TestOrderRecoveryQueuesLatestRejectionOnlyOnce(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "webhook-fixture.jsonl"), append(record, '\n'), 0600); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := db.Exec(`INSERT INTO webhook_alerts(strategy_id,signal_id,payload,received_at_ms,expires_at_ms)
+VALUES ('example','new-other','{"symbol":"ETH/USDT"}',?,?)`, now.UnixMilli(), now.Add(time.Minute).UnixMilli()); err != nil {
+		t.Fatal(err)
+	}
 	order := &OrderRecovery{DB: db, LogDir: dir, Window: time.Minute, Webhook: trades}
 	mux := http.NewServeMux()
 	order.register(mux)
@@ -57,11 +61,13 @@ func TestOrderRecoveryQueuesLatestRejectionOnlyOnce(t *testing.T) {
 	if preview.Code != 200 || strings.Contains(preview.Body.String(), secret) {
 		t.Fatalf("invalid preview %d", preview.Code)
 	}
-	var candidates struct{ Candidate recoveryPreview }
-	if err := json.Unmarshal(preview.Body.Bytes(), &candidates); err != nil || candidates.Candidate.ID != "original" {
+	var candidates struct{ Items []rejectedSignal }
+	if err := json.Unmarshal(preview.Body.Bytes(), &candidates); err != nil || len(candidates.Items) != 1 ||
+		candidates.Items[0].Recovery == nil || candidates.Items[0].Recovery.ID != "original" {
 		t.Fatalf("missing candidate: %v", err)
 	}
-	selection := map[string]string{"id": candidates.Candidate.ID, "revision": candidates.Candidate.Revision, "order_type": "limit"}
+	candidate := candidates.Items[0].Recovery
+	selection := map[string]string{"id": candidate.ID, "revision": candidate.Revision, "order_type": "limit"}
 	for _, price := range []string{"", "0", "-1", "1e3"} {
 		selection["price"] = price
 		payload, _ := json.Marshal(selection)

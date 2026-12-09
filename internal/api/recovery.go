@@ -13,6 +13,8 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -68,17 +70,33 @@ type recoveryPreview struct {
 	OpenBudgetCap int       `json:"open_budget_cap,omitempty"`
 	bindings      string
 	digest        [32]byte
+	symbols       []string
 }
 
-func (o *OrderRecovery) latest(ctxDone <-chan struct{}) (recoveryRequest, error) {
+type archivedSignal struct {
+	row      recoveryRequest
+	sig      recoverySignal
+	strategy string
+}
+
+type rejectedSignal struct {
+	At       int64            `json:"received_at_ms"`
+	Strategy string           `json:"strategy_id"`
+	Symbol   string           `json:"symbol"`
+	Action   string           `json:"action"`
+	SignalID string           `json:"signal_id"`
+	Recovery *recoveryPreview `json:"recovery,omitempty"`
+}
+
+func (o *OrderRecovery) archive(r *http.Request) ([]archivedSignal, error) {
 	entries, err := os.ReadDir(o.LogDir)
 	if errors.Is(err, os.ErrNotExist) {
-		return recoveryRequest{}, nil
+		return nil, nil
 	}
 	if err != nil {
-		return recoveryRequest{}, err
+		return nil, err
 	}
-	var latest recoveryRequest
+	var records []archivedSignal
 	for _, entry := range entries {
 		if !entry.Type().IsRegular() || !strings.HasPrefix(entry.Name(), "webhook-") || !strings.HasSuffix(entry.Name(), ".jsonl") {
 			continue
@@ -88,75 +106,100 @@ func (o *OrderRecovery) latest(ctxDone <-chan struct{}) (recoveryRequest, error)
 			continue
 		}
 		if err != nil {
-			return latest, err
+			return nil, err
 		}
 		scanner := bufio.NewScanner(file)
 		scanner.Buffer(make([]byte, 4096), 128<<10)
 		for scanner.Scan() {
-			select {
-			case <-ctxDone:
+			if err := r.Context().Err(); err != nil {
 				file.Close()
-				return latest, errors.New("request cancelled")
-			default:
+				return nil, err
 			}
 			var row recoveryRequest
-			if json.Unmarshal(scanner.Bytes(), &row) == nil && row.Method == http.MethodPost &&
-				strings.HasPrefix(row.Path, "/api/v1/webhook/") && row.Status != 401 && row.At.After(latest.At) {
-				latest = row
+			if json.Unmarshal(scanner.Bytes(), &row) != nil || row.Method != http.MethodPost ||
+				row.Status == 401 || row.Truncated || row.ReadFailed || row.At.IsZero() {
+				continue
 			}
+			strategy, ok := strings.CutPrefix(row.Path, "/api/v1/webhook/")
+			if !ok || strategy == "" || strings.Contains(strategy, "/") {
+				continue
+			}
+			var signal recoverySignal
+			if json.Unmarshal([]byte(row.Body), &signal) != nil || signal.ID == "" || signal.Symbol == "" {
+				continue
+			}
+			records = append(records, archivedSignal{row, signal, strategy})
 		}
 		err = scanner.Err()
 		file.Close()
 		if err != nil {
-			return latest, err
+			return nil, err
 		}
 	}
-	return latest, nil
+	slices.SortFunc(records, func(a, b archivedSignal) int { return b.row.At.Compare(a.row.At) })
+	return records, nil
 }
 
-func (o *OrderRecovery) preview(r *http.Request) (recoveryPreview, recoveryRequest, error) {
-	row, err := o.latest(r.Context().Done())
-	if err != nil || (row.Status != 422 && row.Status != 503) || row.Truncated || row.ReadFailed || row.Body == "" {
-		return recoveryPreview{}, row, err
-	}
-	strategy := strings.TrimPrefix(row.Path, "/api/v1/webhook/")
-	if strategy == "" || strings.Contains(strategy, "/") {
-		return recoveryPreview{}, row, nil
-	}
-	var sig recoverySignal
-	if json.Unmarshal([]byte(row.Body), &sig) != nil || sig.ID == "" || sig.Symbol == "" || sig.Timestamp.IsZero() ||
-		(row.Status == 422 && row.At.Sub(sig.Timestamp) <= o.Window) || sig.Action == "cancel" {
-		return recoveryPreview{}, row, nil
+func (o *OrderRecovery) inspect(r *http.Request, archived archivedSignal, records []archivedSignal) (*rejectedSignal, error) {
+	row, sig, strategy := archived.row, archived.sig, archived.strategy
+	if row.Status < 400 {
+		return nil, nil
 	}
 	var bindings string
 	var digest []byte
+	var enabled bool
 	ctx := r.Context()
-	err = o.DB.QueryRowContext(ctx, `SELECT bindings,secret_digest FROM strategies WHERE id=? AND enabled=1
-AND NOT EXISTS (SELECT 1 FROM webhook_alerts WHERE strategy_id=? AND (signal_id=? OR received_at_ms>=?))
-AND NOT EXISTS (SELECT 1 FROM settings WHERE key='paused' AND value='true')`,
-		strategy, strategy, sig.ID, row.At.UnixMilli()).Scan(&bindings, &digest)
+	err := o.DB.QueryRowContext(ctx, `SELECT bindings,secret_digest,enabled FROM strategies WHERE id=?
+AND NOT EXISTS (SELECT 1 FROM webhook_alerts WHERE strategy_id=? AND signal_id=?)`,
+		strategy, strategy, sig.ID).Scan(&bindings, &digest, &enabled)
 	if errors.Is(err, sql.ErrNoRows) {
-		return recoveryPreview{}, row, nil
+		return nil, nil
 	}
 	if err != nil {
-		return recoveryPreview{}, row, err
+		return nil, err
 	}
 	actual := sha256.Sum256([]byte(sig.Secret))
-	var routes []webhook.Binding
-	if subtle.ConstantTimeCompare(actual[:], digest) != 1 || json.Unmarshal([]byte(bindings), &routes) != nil || len(routes) != 1 {
-		return recoveryPreview{}, row, nil
+	if subtle.ConstantTimeCompare(actual[:], digest) != 1 {
+		return nil, nil
 	}
-	var accountReady bool
-	err = o.DB.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM exchange_accounts WHERE id=? AND enabled=1)
-OR EXISTS(SELECT 1 FROM simulated_accounts WHERE id=?)`, routes[0].Account, routes[0].Account).Scan(&accountReady)
-	if err != nil || !accountReady {
-		return recoveryPreview{}, row, err
+	item := &rejectedSignal{At: row.At.UnixMilli(), Strategy: strategy, Symbol: sig.Symbol, Action: sig.Action, SignalID: sig.ID}
+	if !enabled || (row.Status != 422 && row.Status != 503) || sig.Timestamp.IsZero() ||
+		(row.Status == 422 && row.At.Sub(sig.Timestamp) <= o.Window) || sig.Action == "cancel" {
+		return item, nil
+	}
+	var routes []webhook.Binding
+	if json.Unmarshal([]byte(bindings), &routes) != nil || len(routes) != 1 {
+		return item, nil
+	}
+	symbols := webhook.RecoverySymbols(routes[0], sig.Symbol)
+	for _, newer := range records {
+		if !newer.row.At.After(row.At) {
+			break
+		}
+		if newer.strategy == strategy && slices.Contains(symbols, newer.sig.Symbol) && sha256.Sum256([]byte(newer.sig.Secret)) == actual {
+			return item, nil
+		}
+	}
+	aliases, err := json.Marshal(symbols)
+	if err != nil {
+		return nil, err
+	}
+	var ready bool
+	err = o.DB.QueryRowContext(ctx, `SELECT
+(EXISTS(SELECT 1 FROM exchange_accounts WHERE id=? AND enabled=1)
+ OR EXISTS(SELECT 1 FROM simulated_accounts WHERE id=?))
+AND NOT EXISTS (SELECT 1 FROM settings WHERE key='paused' AND value='true')
+AND NOT EXISTS (SELECT 1 FROM webhook_alerts WHERE strategy_id=? AND received_at_ms>=?
+ AND json_extract(payload,'$.symbol') IN (SELECT value FROM json_each(?)))`,
+		routes[0].Account, routes[0].Account, strategy, row.At.UnixMilli(), string(aliases)).Scan(&ready)
+	if err != nil || !ready {
+		return item, err
 	}
 	revision := sha256.Sum256([]byte(row.ID + "\n" + bindings + "\n" + hex.EncodeToString(actual[:])))
-	preview := recoveryPreview{
+	preview := &recoveryPreview{
 		ID: row.ID, Revision: hex.EncodeToString(revision[:]), Strategy: strategy, Account: routes[0].Account,
 		Symbol: sig.Symbol, Action: sig.Action, OrderType: sig.OrderType, Quantity: sig.Quantity,
-		Percent: sig.Percent, Price: sig.Price, At: row.At, bindings: bindings, digest: actual,
+		Percent: sig.Percent, Price: sig.Price, At: row.At, bindings: bindings, digest: actual, symbols: symbols,
 	}
 	if routes[0].MarginBudgetOnly {
 		switch sig.Action {
@@ -164,7 +207,8 @@ OR EXISTS(SELECT 1 FROM simulated_accounts WHERE id=?)`, routes[0].Account, rout
 			preview.OpenBudgetCap = executor.MarginBudgetOpenLimit
 		}
 	}
-	return preview, row, nil
+	item.Recovery = preview
+	return item, nil
 }
 
 var recoveryPrice = regexp.MustCompile(`^[0-9]{1,30}(\.[0-9]{1,18})?$`)
@@ -208,16 +252,42 @@ func (r *recoveryResponse) Write(body []byte) (int, error) { return len(body), n
 
 func (o *OrderRecovery) register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /console-api/order-recovery", func(w http.ResponseWriter, r *http.Request) {
-		preview, _, err := o.preview(r)
+		filter := r.URL.Query()
+		var since int64
+		if raw := filter.Get("since"); raw != "" {
+			var err error
+			since, err = strconv.ParseInt(raw, 10, 64)
+			if err != nil || since < 0 {
+				consoleError(w, http.StatusBadRequest, "invalid_filter")
+				return
+			}
+		}
+		records, err := o.archive(r)
 		if err != nil {
 			unavailable(w)
 			return
 		}
-		if preview.ID == "" {
-			output(w, http.StatusOK, map[string]any{"candidate": nil})
-			return
+		items := []rejectedSignal{}
+		for _, record := range records {
+			if record.row.At.UnixMilli() < since {
+				break
+			}
+			if id := filter.Get("strategy"); id != "" && record.strategy != id {
+				continue
+			}
+			if symbol := filter.Get("symbol"); symbol != "" && !strings.EqualFold(record.sig.Symbol, symbol) {
+				continue
+			}
+			item, err := o.inspect(r, record, records)
+			if err != nil {
+				unavailable(w)
+				return
+			}
+			if item != nil {
+				items = append(items, *item)
+			}
 		}
-		output(w, http.StatusOK, map[string]any{"candidate": preview})
+		output(w, http.StatusOK, map[string]any{"items": items})
 	})
 	mux.HandleFunc("POST /console-api/order-recovery", func(w http.ResponseWriter, r *http.Request) {
 		var input struct {
@@ -231,16 +301,33 @@ func (o *OrderRecovery) register(mux *http.ServeMux) {
 		}
 		o.mu.Lock()
 		defer o.mu.Unlock()
-		preview, row, err := o.preview(r)
+		records, err := o.archive(r)
 		if err != nil {
 			unavailable(w)
 			return
 		}
-		if preview.ID == "" || input.ID != preview.ID || input.Revision != preview.Revision {
+		var preview *recoveryPreview
+		var row recoveryRequest
+		for _, record := range records {
+			if record.row.ID != input.ID {
+				continue
+			}
+			item, err := o.inspect(r, record, records)
+			if err != nil {
+				unavailable(w)
+				return
+			}
+			if item != nil {
+				preview = item.Recovery
+			}
+			row = record.row
+			break
+		}
+		if preview == nil || input.Revision != preview.Revision {
 			consoleError(w, http.StatusConflict, "recovery_changed")
 			return
 		}
-		payload, valid := recoveryBody(row.Body, preview, input.OrderType, strings.TrimSpace(input.Price))
+		payload, valid := recoveryBody(row.Body, *preview, input.OrderType, strings.TrimSpace(input.Price))
 		if !valid {
 			consoleError(w, http.StatusUnprocessableEntity, "invalid_recovery_order")
 			return
@@ -256,7 +343,7 @@ func (o *OrderRecovery) register(mux *http.ServeMux) {
 			unavailable(w)
 			return
 		}
-		req, err := http.NewRequestWithContext(webhook.RecoveryContext(r.Context(), preview.bindings, row.At, preview.digest), http.MethodPost, row.Path, bytes.NewReader(payload))
+		req, err := http.NewRequestWithContext(webhook.RecoveryContext(r.Context(), preview.bindings, row.At, preview.digest, preview.symbols), http.MethodPost, row.Path, bytes.NewReader(payload))
 		if err != nil {
 			consoleError(w, http.StatusConflict, "recovery_changed")
 			return
