@@ -474,7 +474,7 @@ function rejectedTrace(parent, item) {
   table(panel, ["字段", "值"], [
     ["请求 ID", item.request_id], ["策略", item.strategy_id], ["交易对", item.symbol],
     ["动作", item.action], ["原订单类型", item.order_type], ["原信号数量", quantity],
-    ["原限价", item.price], ["信号时间", item.timestamp ? time(item.timestamp) : null]
+    ["原信号触发价", item.trigger_price], ["原限价", item.price], ["信号时间", item.timestamp ? time(item.timestamp) : null]
   ]);
   parent.replaceChildren(panel);
   panel.scrollIntoView({block: "nearest"});

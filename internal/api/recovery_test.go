@@ -38,7 +38,7 @@ func TestOrderRecoveryQueuesLatestRejectionOnlyOnce(t *testing.T) {
 	trades := http.NewServeMux()
 	trades.Handle("POST /api/v1/webhook/{strategy_id}", webhook.NewPersistent(db, time.Minute, func() time.Time { return now }, false))
 	original, _ := json.Marshal(map[string]string{"secret": secret, "signal_id": "old-signal", "symbol": "BTC/USDT",
-		"action": "buy", "quantity": "0.001", "order_type": "market", "timestamp": now.Add(-3 * time.Hour).Format(time.RFC3339)})
+		"action": "buy", "quantity": "0.001", "order_type": "market", "trigger_price": "49999.25", "timestamp": now.Add(-3 * time.Hour).Format(time.RFC3339)})
 	record, _ := json.Marshal(recoveryRequest{ID: "original", Path: "/api/v1/webhook/example", Method: "POST", Body: string(original), Status: 422, At: now.Add(-time.Minute)})
 	if err := os.WriteFile(filepath.Join(dir, "webhook-fixture.jsonl"), append(record, '\n'), 0600); err != nil {
 		t.Fatal(err)
@@ -68,7 +68,7 @@ VALUES ('example','new-other','{"symbol":"ETH/USDT"}',?,?)`, now.UnixMilli(), no
 	}
 	item := candidates.Items[0]
 	if item.Status != 422 || item.RequestID != "original" || item.OrderType != "market" ||
-		item.Quantity != "0.001" || item.Timestamp == nil {
+		item.Quantity != "0.001" || item.TriggerPrice != "49999.25" || item.Price != "" || item.Timestamp == nil {
 		t.Fatal("rejected row is missing diagnostic details")
 	}
 	candidate := candidates.Items[0].Recovery

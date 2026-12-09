@@ -44,15 +44,16 @@ type recoveryRequest struct {
 }
 
 type recoverySignal struct {
-	Secret    string    `json:"secret"`
-	ID        string    `json:"signal_id"`
-	Symbol    string    `json:"symbol"`
-	Action    string    `json:"action"`
-	OrderType string    `json:"order_type"`
-	Quantity  string    `json:"quantity"`
-	Percent   string    `json:"quantity_percent"`
-	Price     string    `json:"price"`
-	Timestamp time.Time `json:"timestamp"`
+	Secret       string    `json:"secret"`
+	ID           string    `json:"signal_id"`
+	Symbol       string    `json:"symbol"`
+	Action       string    `json:"action"`
+	OrderType    string    `json:"order_type"`
+	Quantity     string    `json:"quantity"`
+	Percent      string    `json:"quantity_percent"`
+	Price        string    `json:"price"`
+	Timestamp    time.Time `json:"timestamp"`
+	TriggerPrice string    `json:"trigger_price,omitempty"`
 }
 
 type recoveryPreview struct {
@@ -80,19 +81,20 @@ type archivedSignal struct {
 }
 
 type rejectedSignal struct {
-	RequestID string           `json:"request_id"`
-	Status    int              `json:"status"`
-	Timestamp *time.Time       `json:"timestamp,omitempty"`
-	OrderType string           `json:"order_type"`
-	Quantity  string           `json:"quantity,omitempty"`
-	Percent   string           `json:"quantity_percent,omitempty"`
-	Price     string           `json:"price,omitempty"`
-	At        int64            `json:"received_at_ms"`
-	Strategy  string           `json:"strategy_id"`
-	Symbol    string           `json:"symbol"`
-	Action    string           `json:"action"`
-	SignalID  string           `json:"signal_id"`
-	Recovery  *recoveryPreview `json:"recovery,omitempty"`
+	RequestID    string           `json:"request_id"`
+	Status       int              `json:"status"`
+	Timestamp    *time.Time       `json:"timestamp,omitempty"`
+	OrderType    string           `json:"order_type"`
+	Quantity     string           `json:"quantity,omitempty"`
+	Percent      string           `json:"quantity_percent,omitempty"`
+	Price        string           `json:"price,omitempty"`
+	At           int64            `json:"received_at_ms"`
+	Strategy     string           `json:"strategy_id"`
+	Symbol       string           `json:"symbol"`
+	Action       string           `json:"action"`
+	SignalID     string           `json:"signal_id"`
+	Recovery     *recoveryPreview `json:"recovery,omitempty"`
+	TriggerPrice string           `json:"trigger_price,omitempty"`
 }
 
 func (o *OrderRecovery) archive(r *http.Request) ([]archivedSignal, error) {
@@ -170,7 +172,7 @@ AND NOT EXISTS (SELECT 1 FROM webhook_alerts WHERE strategy_id=? AND signal_id=?
 		return nil, nil
 	}
 	item := &rejectedSignal{
-		RequestID: row.ID, Status: row.Status, OrderType: sig.OrderType, Quantity: sig.Quantity, Percent: sig.Percent, Price: sig.Price,
+		RequestID: row.ID, Status: row.Status, OrderType: sig.OrderType, Quantity: sig.Quantity, Percent: sig.Percent, Price: sig.Price, TriggerPrice: sig.TriggerPrice,
 		At: row.At.UnixMilli(), Strategy: strategy, Symbol: sig.Symbol, Action: sig.Action, SignalID: sig.ID,
 	}
 	if !sig.Timestamp.IsZero() {
