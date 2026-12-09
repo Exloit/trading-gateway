@@ -19,7 +19,7 @@ import (
 	"trading-gateway/internal/webhook"
 )
 
-// OrderRecovery exposes only complete, authenticated requests rejected by the old time window.
+// OrderRecovery presents complete, authenticated requests that were not queued.
 type OrderRecovery struct {
 	DB      *sql.DB
 	LogDir  string
@@ -112,7 +112,7 @@ func (o *OrderRecovery) latest(ctxDone <-chan struct{}) (recoveryRequest, error)
 
 func (o *OrderRecovery) preview(r *http.Request) (recoveryPreview, recoveryRequest, error) {
 	row, err := o.latest(r.Context().Done())
-	if err != nil || row.Status != 422 || row.Truncated || row.ReadFailed || row.Body == "" {
+	if err != nil || (row.Status != 422 && row.Status != 503) || row.Truncated || row.ReadFailed || row.Body == "" {
 		return recoveryPreview{}, row, err
 	}
 	strategy := strings.TrimPrefix(row.Path, "/api/v1/webhook/")
@@ -121,7 +121,7 @@ func (o *OrderRecovery) preview(r *http.Request) (recoveryPreview, recoveryReque
 	}
 	var sig recoverySignal
 	if json.Unmarshal([]byte(row.Body), &sig) != nil || sig.ID == "" || sig.Symbol == "" || sig.Timestamp.IsZero() ||
-		row.At.Sub(sig.Timestamp) <= o.Window || sig.Action == "cancel" {
+		(row.Status == 422 && row.At.Sub(sig.Timestamp) <= o.Window) || sig.Action == "cancel" {
 		return recoveryPreview{}, row, nil
 	}
 	var bindings string
