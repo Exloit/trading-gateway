@@ -4,6 +4,7 @@ const content = document.querySelector("#content");
 const feedback = document.querySelector("#feedback");
 let session = null;
 let requiresLogin = false;
+let orderRecovery = false;
 const nav = document.querySelector("nav");
 const logout = document.querySelector("#logout");
 const titles = {overview: "概览", strategies: "策略与路由", accounts: "交易账户", signals: "信号与订单", notifications: "通知", administration: "管理员与审计"};
@@ -47,6 +48,8 @@ async function api(path, body, method = "GET") {
     account_has_active_tasks: "账户还有正在执行或核对的订单任务，请稍后重试",
     account_worker_not_configured: "这个实盘账户尚未配置交易执行进程",
     account_not_found: "交易账户不存在",
+    recovery_changed: "信号或策略状态已变化，请刷新页面后查看",
+    recovery_rejected: "补单未入队，请刷新并查看最新状态",
     invalid_password: "密码须为 12–72 字节",
     admin_change_rejected: "无法执行该操作，系统须保留至少一个启用的管理员"
   }[data.code] || data.code || ("HTTP " + reply.status));
@@ -333,7 +336,25 @@ function editStrategy(parent, accounts, route) {
   parent.append(form);
 }
 
+async function recoveryPanel(parent) {
+  const {candidate} = await api("/console-api/order-recovery");
+  if (!candidate) return;
+  const panel = node("div", undefined, "panel");
+  const sizing = candidate.quantity || (candidate.quantity_percent ? candidate.quantity_percent + "% 可用资金" : "按策略配置");
+  const details = [candidate.strategy, candidate.account, candidate.symbol, candidate.action,
+    candidate.order_type, candidate.price || "当前市价", sizing].join(" · ");
+  panel.append(node("h2", "可补下单的最新信号"), node("p", time(candidate.received_at)), node("p", details));
+  panel.append(button("补下单", async () => {
+    if (!confirm("确认提交补单？\n" + details)) return;
+    await api("/console-api/order-recovery", {id: candidate.id, revision: candidate.revision}, "POST");
+    await render();
+    message("补单已入队，成交状态请在信号与订单查看");
+  }, true));
+  parent.append(panel);
+}
+
 async function signals(parent, notify) {
+  if (!notify && orderRecovery) await recoveryPanel(parent);
   if (notify) {
     const {channels} = await api("/console-api/overview");
     const origin = baseURL(parent);
@@ -525,7 +546,7 @@ logout.onclick = async () => {
 
 async function boot() {
   try {
-    ({login_required: requiresLogin} = await api("/console-api/mode"));
+    ({login_required: requiresLogin, order_recovery: orderRecovery} = await api("/console-api/mode"));
     if (requiresLogin) {
       try { session = await api("/console-api/session"); }
       catch (error) { if (error.message !== "login_required") throw error; }

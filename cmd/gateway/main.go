@@ -295,7 +295,12 @@ func run(ctx context.Context, logger *slog.Logger, backup, initAdmin string) err
 		}
 		handler := api.Console(mux, db, cfg.AdminToken, cfg.NotificationDigests)
 		if origin := os.Getenv("TG_CONSOLE_ORIGIN"); origin != "" {
-			handler, err = api.WebConsole(mux, db, cfg.AdminToken, cfg.NotificationDigests, origin)
+			var recovery *api.OrderRecovery
+			if requestLog != nil {
+				recovery = &api.OrderRecovery{DB: db, LogDir: filepath.Join(filepath.Dir(path), "webhook-requests"),
+					Window: cfg.SignalWindow(), Webhook: mux}
+			}
+			handler, err = api.WebConsole(mux, db, cfg.AdminToken, cfg.NotificationDigests, origin, recovery)
 			if err != nil {
 				return err
 			}

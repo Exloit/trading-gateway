@@ -16,10 +16,10 @@ var consoleAssets embed.FS
 
 // Console is intended for a separate opt-in IPv4 loopback listener.
 func Console(admin http.Handler, db *sql.DB, token string, channels map[string][32]byte) http.Handler {
-	return consoleHandler(admin, db, token, channels, nil)
+	return consoleHandler(admin, db, token, channels, nil, nil)
 }
 
-func consoleHandler(admin http.Handler, db *sql.DB, token string, channels map[string][32]byte, auth *consoleAuth) http.Handler {
+func consoleHandler(admin http.Handler, db *sql.DB, token string, channels map[string][32]byte, auth *consoleAuth, recovery *OrderRecovery) http.Handler {
 	assets, err := fs.Sub(consoleAssets, "console")
 	if err != nil {
 		panic(err)
@@ -31,6 +31,9 @@ func consoleHandler(admin http.Handler, db *sql.DB, token string, channels map[s
 	mux.Handle("GET /console.css", static)
 	if auth != nil {
 		auth.register(mux)
+		if recovery != nil {
+			recovery.register(mux)
+		}
 	}
 
 	forward := func(w http.ResponseWriter, r *http.Request) {
@@ -86,7 +89,7 @@ FROM simulated_accounts WHERE rowid > ? ORDER BY rowid LIMIT ?`, scanAccount))
 			}
 		}
 		if r.Method == http.MethodGet && r.URL.Path == "/console-api/mode" {
-			output(w, http.StatusOK, map[string]bool{"login_required": auth != nil})
+			output(w, http.StatusOK, map[string]bool{"login_required": auth != nil, "order_recovery": auth != nil && recovery != nil})
 			return
 		}
 		if auth != nil {

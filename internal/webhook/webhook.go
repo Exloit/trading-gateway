@@ -235,6 +235,19 @@ func positive(value string) bool {
 	return err == nil && amount.IsPositive()
 }
 
+type recoveryContextKey struct{}
+
+type recoveryGuard struct {
+	bindings   string
+	receivedAt int64
+	digest     [32]byte
+}
+
+// RecoveryContext checks the reviewed route and newest signal again inside the queue insertion.
+func RecoveryContext(ctx context.Context, bindings string, receivedAt time.Time, digest [32]byte) context.Context {
+	return context.WithValue(ctx, recoveryContextKey{}, recoveryGuard{bindings, receivedAt.UnixMilli(), digest})
+}
+
 func (h *receiver) persist(ctx context.Context, strategy string, s signal, bindings []Binding, now time.Time) (bool, error) {
 	payload, err := json.Marshal(s)
 	if err != nil {
@@ -247,9 +260,21 @@ func (h *receiver) persist(ctx context.Context, strategy string, s signal, bindi
 	defer tx.Rollback()
 
 	var id int64
-	err = tx.QueryRowContext(ctx, `INSERT INTO webhook_alerts (strategy_id, signal_id, payload, received_at_ms, expires_at_ms)
-   VALUES (?, ?, ?, ?, ?) ON CONFLICT(strategy_id, signal_id) DO NOTHING RETURNING id`,
-		strategy, s.ID, string(payload), now.UnixMilli(), now.Add(h.window).UnixMilli()).Scan(&id)
+	if guard, ok := ctx.Value(recoveryContextKey{}).(recoveryGuard); ok {
+		err = tx.QueryRowContext(ctx, `INSERT INTO webhook_alerts (strategy_id, signal_id, payload, received_at_ms, expires_at_ms)
+SELECT ?,?,?,?,? WHERE EXISTS (SELECT 1 FROM strategies s WHERE s.id=? AND s.enabled=1 AND s.bindings=? AND s.secret_digest=?
+AND EXISTS (SELECT 1 FROM json_each(s.bindings) b WHERE
+ EXISTS(SELECT 1 FROM exchange_accounts a WHERE a.id=json_extract(b.value,'$.Account') AND a.enabled=1)
+ OR EXISTS(SELECT 1 FROM simulated_accounts a WHERE a.id=json_extract(b.value,'$.Account'))))
+AND NOT EXISTS (SELECT 1 FROM settings WHERE key='paused' AND value='true')
+AND NOT EXISTS (SELECT 1 FROM webhook_alerts WHERE strategy_id=? AND received_at_ms>=?)
+ON CONFLICT(strategy_id,signal_id) DO NOTHING RETURNING id`,
+			strategy, s.ID, string(payload), now.UnixMilli(), now.Add(h.window).UnixMilli(), strategy, guard.bindings, guard.digest[:], strategy, guard.receivedAt).Scan(&id)
+	} else {
+		err = tx.QueryRowContext(ctx, `INSERT INTO webhook_alerts (strategy_id, signal_id, payload, received_at_ms, expires_at_ms)
+VALUES (?, ?, ?, ?, ?) ON CONFLICT(strategy_id, signal_id) DO NOTHING RETURNING id`,
+			strategy, s.ID, string(payload), now.UnixMilli(), now.Add(h.window).UnixMilli()).Scan(&id)
+	}
 	if errors.Is(err, sql.ErrNoRows) {
 		return true, nil
 	}

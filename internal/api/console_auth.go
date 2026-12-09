@@ -40,7 +40,7 @@ type consoleAuth struct {
 	hashes chan struct{}
 }
 
-func WebConsole(admin http.Handler, db *sql.DB, token string, channels map[string][32]byte, origin string) (http.Handler, error) {
+func WebConsole(admin http.Handler, db *sql.DB, token string, channels map[string][32]byte, origin string, recovery ...*OrderRecovery) (http.Handler, error) {
 	u, err := url.Parse(origin)
 	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.Path != "" ||
 		u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || origin != "https://"+u.Host || token == "" {
@@ -51,7 +51,11 @@ func WebConsole(admin http.Handler, db *sql.DB, token string, channels map[strin
 		return nil, err
 	}
 	auth := &consoleAuth{db: db, origin: origin, host: u.Host, dummy: dummy, logins: make(map[string]int), hashes: make(chan struct{}, 2)}
-	return consoleHandler(admin, db, token, channels, auth), nil
+	var orders *OrderRecovery
+	if len(recovery) > 0 {
+		orders = recovery[0]
+	}
+	return consoleHandler(admin, db, token, channels, auth, orders), nil
 }
 
 func InitConsoleAdmin(ctx context.Context, db *sql.DB, username, password string) error {
