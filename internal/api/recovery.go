@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -154,6 +155,36 @@ OR EXISTS(SELECT 1 FROM simulated_accounts WHERE id=?)`, routes[0].Account, rout
 		sig.Symbol, sig.Action, sig.OrderType, sig.Quantity, sig.Percent, sig.Price, row.At, bindings, actual}, row, nil
 }
 
+var recoveryPrice = regexp.MustCompile(`^[0-9]{1,30}(\.[0-9]{1,18})?$`)
+
+func recoveryBody(original string, preview recoveryPreview, orderType, price string) ([]byte, bool) {
+	switch orderType {
+	case "market":
+		if price != "" {
+			return nil, false
+		}
+	case "limit":
+		if !recoveryPrice.MatchString(price) || strings.Trim(price, "0.") == "" ||
+			preview.Action == "reverse_long" || preview.Action == "reverse_short" {
+			return nil, false
+		}
+	default:
+		return nil, false
+	}
+	var body map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(original), &body); err != nil || body == nil {
+		return nil, false
+	}
+	body["order_type"], _ = json.Marshal(orderType)
+	if orderType == "limit" {
+		body["price"], _ = json.Marshal(price)
+	} else {
+		delete(body, "price")
+	}
+	payload, err := json.Marshal(body)
+	return payload, err == nil
+}
+
 type recoveryResponse struct {
 	header http.Header
 	status int
@@ -178,8 +209,10 @@ func (o *OrderRecovery) register(mux *http.ServeMux) {
 	})
 	mux.HandleFunc("POST /console-api/order-recovery", func(w http.ResponseWriter, r *http.Request) {
 		var input struct {
-			ID       string `json:"id"`
-			Revision string `json:"revision"`
+			ID        string `json:"id"`
+			Revision  string `json:"revision"`
+			OrderType string `json:"order_type"`
+			Price     string `json:"price"`
 		}
 		if !consoleInput(w, r, &input) {
 			return
@@ -195,6 +228,11 @@ func (o *OrderRecovery) register(mux *http.ServeMux) {
 			consoleError(w, http.StatusConflict, "recovery_changed")
 			return
 		}
+		payload, valid := recoveryBody(row.Body, preview, input.OrderType, strings.TrimSpace(input.Price))
+		if !valid {
+			consoleError(w, http.StatusUnprocessableEntity, "invalid_recovery_order")
+			return
+		}
 		actor := r.Context().Value(consoleActorKey{}).(string)
 		result, err := o.DB.ExecContext(r.Context(), "INSERT INTO console_audit(actor,operation,target,result) VALUES (?,'order_recovery',?,'requested')", actor, preview.ID)
 		if err != nil {
@@ -206,7 +244,7 @@ func (o *OrderRecovery) register(mux *http.ServeMux) {
 			unavailable(w)
 			return
 		}
-		req, err := http.NewRequestWithContext(webhook.RecoveryContext(r.Context(), preview.bindings, row.At, preview.digest), http.MethodPost, row.Path, bytes.NewBufferString(row.Body))
+		req, err := http.NewRequestWithContext(webhook.RecoveryContext(r.Context(), preview.bindings, row.At, preview.digest), http.MethodPost, row.Path, bytes.NewReader(payload))
 		if err != nil {
 			consoleError(w, http.StatusConflict, "recovery_changed")
 			return

@@ -48,6 +48,7 @@ async function api(path, body, method = "GET") {
     account_has_active_tasks: "账户还有正在执行或核对的订单任务，请稍后重试",
     account_worker_not_configured: "这个实盘账户尚未配置交易执行进程",
     account_not_found: "交易账户不存在",
+    invalid_recovery_order: "请选择有效的订单类型。限价单需要填写正数价格，反转信号仅支持市价。",
     recovery_changed: "信号或策略状态已变化，请刷新页面后查看",
     recovery_rejected: "补单未入队，请刷新并查看最新状态",
     invalid_password: "密码须为 12–72 字节",
@@ -341,14 +342,57 @@ async function recoveryPanel(parent) {
   if (!candidate) return;
   const panel = node("div", undefined, "panel");
   const sizing = candidate.quantity || (candidate.quantity_percent ? candidate.quantity_percent + "% 可用资金" : "按策略配置");
-  const details = [candidate.strategy, candidate.account, candidate.symbol, candidate.action,
-    candidate.order_type, candidate.price || "当前市价", sizing].join(" · ");
+  const details = [candidate.strategy, candidate.account, candidate.symbol, candidate.action, sizing].join(" · ");
   panel.append(node("h2", "可补下单的最新信号"), node("p", time(candidate.received_at)), node("p", details));
-  panel.append(button("补下单", async () => {
-    if (!confirm("确认提交补单？\n" + details)) return;
-    await api("/console-api/order-recovery", {id: candidate.id, revision: candidate.revision}, "POST");
-    await render();
-    message("补单已入队，成交状态请在信号与订单查看");
+  panel.append(button("补下单", () => {
+    const dialog = node("dialog", undefined, "recovery-dialog");
+    dialog.setAttribute("aria-labelledby", "recovery-title");
+    const heading = node("h2", "确认补下单");
+    heading.id = "recovery-title";
+    const form = node("form");
+    const reversal = ["reverse_long", "reverse_short"].includes(candidate.action);
+    const types = [["market", "市价"]];
+    if (!reversal) types.push(["limit", "限价"]);
+    const orderType = field(form, "订单类型", select(types, candidate.order_type === "limit" && !reversal ? "limit" : "market"));
+    const price = field(form, "限价（USDT）", input("text", candidate.price || ""));
+    price.inputMode = "decimal";
+    price.pattern = "[0-9]{1,30}([.][0-9]{1,18})?";
+    function refreshPrice() {
+      const isLimit = orderType.value === "limit";
+      price.parentElement.hidden = !isLimit;
+      price.disabled = !isLimit;
+      price.required = isLimit;
+    }
+    orderType.onchange = refreshPrice;
+    refreshPrice();
+    const error = node("p");
+    error.setAttribute("role", "alert");
+    const submit = node("button", "确认补下单", "primary");
+    submit.type = "submit";
+    const cancel = button("取消", () => dialog.close());
+    form.append(error, cancel, submit);
+    form.onsubmit = async event => {
+      event.preventDefault();
+      if (submit.disabled) return;
+      error.textContent = "";
+      submit.disabled = cancel.disabled = true;
+      try {
+        await api("/console-api/order-recovery", {id: candidate.id, revision: candidate.revision,
+          order_type: orderType.value, price: price.disabled ? "" : price.value.trim()}, "POST");
+        dialog.close();
+        await render();
+        message("补单已入队，成交状态请在信号与订单查看");
+      } catch (failure) {
+        error.textContent = failure.message;
+      } finally {
+        submit.disabled = cancel.disabled = false;
+      }
+    };
+    dialog.addEventListener("cancel", event => { if (submit.disabled) event.preventDefault(); });
+    dialog.addEventListener("close", () => dialog.remove(), {once: true});
+    dialog.append(heading, node("p", details), node("p", "数量沿用原信号及当前策略规则，由网关在提交时计算。"), form);
+    panel.append(dialog);
+    dialog.showModal();
   }, true));
   parent.append(panel);
 }

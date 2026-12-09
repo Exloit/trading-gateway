@@ -26,3 +26,14 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; background: #edf2f8; paddi
 #feedback.error { color: #9b2226; }
 
 [hidden] { display: none !important; }
+
+.recovery-dialog {
+  color: inherit;
+  border: 1px solid #cbd5e1;
+  border-radius: .75rem;
+  max-width: min(30rem, calc(100% - 2rem));
+  padding: 1.25rem;
+}
+.recovery-dialog::backdrop { background: rgb(15 23 42 / 45%); }
+.recovery-dialog form { display: grid; gap: .75rem; }
+.recovery-dialog [role="alert"] { color: #a11921; margin: 0; }

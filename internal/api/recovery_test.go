@@ -61,7 +61,16 @@ func TestOrderRecoveryQueuesLatestRejectionOnlyOnce(t *testing.T) {
 	if err := json.Unmarshal(preview.Body.Bytes(), &candidates); err != nil || candidates.Candidate.ID != "original" {
 		t.Fatalf("missing candidate: %v", err)
 	}
-	payload, _ := json.Marshal(map[string]string{"id": candidates.Candidate.ID, "revision": candidates.Candidate.Revision})
+	selection := map[string]string{"id": candidates.Candidate.ID, "revision": candidates.Candidate.Revision, "order_type": "limit"}
+	for _, price := range []string{"", "0", "-1", "1e3"} {
+		selection["price"] = price
+		payload, _ := json.Marshal(selection)
+		if w := call("POST", payload); w.Code != 422 {
+			t.Fatalf("invalid limit price accepted: %d", w.Code)
+		}
+	}
+	selection["price"] = "50000.01"
+	payload, _ := json.Marshal(selection)
 	if w := call("POST", payload); w.Code != 202 {
 		t.Fatalf("recovery: %d %s", w.Code, w.Body)
 	}
@@ -72,4 +81,11 @@ func TestOrderRecoveryQueuesLatestRejectionOnlyOnce(t *testing.T) {
 	if err := db.QueryRow("SELECT count(*) FROM execution_tasks").Scan(&tasks); err != nil || tasks != 1 {
 		t.Fatalf("task count %d: %v", tasks, err)
 	}
+	var orderType, price, quantity string
+	if err := db.QueryRow(`SELECT json_extract(payload,'$.order_type'),json_extract(payload,'$.price'),
+json_extract(payload,'$.quantity') FROM webhook_alerts WHERE signal_id='old-signal'`).Scan(&orderType, &price, &quantity); err != nil ||
+		orderType != "limit" || price != "50000.01" || quantity != "0.001" {
+		t.Fatalf("unexpected recovery order: %q %q %q %v", orderType, price, quantity, err)
+	}
+
 }
