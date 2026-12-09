@@ -435,10 +435,14 @@ async function signals(parent, notify) {
         time(item.received_at_ms), item.strategy_id, item.payload.symbol, item.payload.action, item.signal_id,
         "已接收", button("查看详情", () => trace(detail, item.id))
       ]}));
-      const failed = rejected.map(item => ({at: item.received_at_ms, cells: [
-        time(item.received_at_ms), item.strategy_id, item.symbol, item.action, item.signal_id,
-        "入队前失败", item.recovery ? recoveryButton(item.recovery, parent) : "—"
-      ]}));
+      const failed = rejected.map(item => {
+        const actions = node("div", undefined, "actions");
+        actions.append(button("查看详情", () => rejectedTrace(detail, item)));
+        if (item.recovery) actions.append(recoveryButton(item.recovery, parent));
+        return {at: item.received_at_ms, cells: [
+          time(item.received_at_ms), item.strategy_id, item.symbol, item.action, item.signal_id, "入队前失败", actions
+        ]};
+      });
       const rows = normal.concat(failed).sort((a,b) => b.at-a.at);
       table(results, ["收到时间", "策略", "交易对", "动作", "信号 ID", "收件状态", "操作"], rows.map(row => row.cells));
     }
@@ -459,6 +463,21 @@ async function signals(parent, notify) {
     finally { filter.disabled = false; }
   };
   await apply();
+}
+
+function rejectedTrace(parent, item) {
+  const panel = node("article", undefined, "panel");
+  panel.append(node("h2", "信号 " + item.signal_id),
+    node("p", "网关拒绝入队 · HTTP " + item.status + " · " + time(item.received_at_ms)),
+    node("p", "没有下单任务。"));
+  const quantity = item.quantity || (item.quantity_percent ? item.quantity_percent + "%" : null);
+  table(panel, ["字段", "值"], [
+    ["请求 ID", item.request_id], ["策略", item.strategy_id], ["交易对", item.symbol],
+    ["动作", item.action], ["原订单类型", item.order_type], ["原信号数量", quantity],
+    ["原限价", item.price], ["信号时间", item.timestamp ? time(item.timestamp) : null]
+  ]);
+  parent.replaceChildren(panel);
+  panel.scrollIntoView({block: "nearest"});
 }
 
 async function trace(parent, id) {

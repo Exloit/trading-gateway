@@ -80,12 +80,19 @@ type archivedSignal struct {
 }
 
 type rejectedSignal struct {
-	At       int64            `json:"received_at_ms"`
-	Strategy string           `json:"strategy_id"`
-	Symbol   string           `json:"symbol"`
-	Action   string           `json:"action"`
-	SignalID string           `json:"signal_id"`
-	Recovery *recoveryPreview `json:"recovery,omitempty"`
+	RequestID string           `json:"request_id"`
+	Status    int              `json:"status"`
+	Timestamp *time.Time       `json:"timestamp,omitempty"`
+	OrderType string           `json:"order_type"`
+	Quantity  string           `json:"quantity,omitempty"`
+	Percent   string           `json:"quantity_percent,omitempty"`
+	Price     string           `json:"price,omitempty"`
+	At        int64            `json:"received_at_ms"`
+	Strategy  string           `json:"strategy_id"`
+	Symbol    string           `json:"symbol"`
+	Action    string           `json:"action"`
+	SignalID  string           `json:"signal_id"`
+	Recovery  *recoveryPreview `json:"recovery,omitempty"`
 }
 
 func (o *OrderRecovery) archive(r *http.Request) ([]archivedSignal, error) {
@@ -162,7 +169,13 @@ AND NOT EXISTS (SELECT 1 FROM webhook_alerts WHERE strategy_id=? AND signal_id=?
 	if subtle.ConstantTimeCompare(actual[:], digest) != 1 {
 		return nil, nil
 	}
-	item := &rejectedSignal{At: row.At.UnixMilli(), Strategy: strategy, Symbol: sig.Symbol, Action: sig.Action, SignalID: sig.ID}
+	item := &rejectedSignal{
+		RequestID: row.ID, Status: row.Status, OrderType: sig.OrderType, Quantity: sig.Quantity, Percent: sig.Percent, Price: sig.Price,
+		At: row.At.UnixMilli(), Strategy: strategy, Symbol: sig.Symbol, Action: sig.Action, SignalID: sig.ID,
+	}
+	if !sig.Timestamp.IsZero() {
+		item.Timestamp = &sig.Timestamp
+	}
 	if !enabled || (row.Status != 422 && row.Status != 503) || sig.Timestamp.IsZero() ||
 		(row.Status == 422 && row.At.Sub(sig.Timestamp) <= o.Window) || sig.Action == "cancel" {
 		return item, nil

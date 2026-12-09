@@ -66,6 +66,11 @@ VALUES ('example','new-other','{"symbol":"ETH/USDT"}',?,?)`, now.UnixMilli(), no
 		candidates.Items[0].Recovery == nil || candidates.Items[0].Recovery.ID != "original" {
 		t.Fatalf("missing candidate: %v", err)
 	}
+	item := candidates.Items[0]
+	if item.Status != 422 || item.RequestID != "original" || item.OrderType != "market" ||
+		item.Quantity != "0.001" || item.Timestamp == nil {
+		t.Fatal("rejected row is missing diagnostic details")
+	}
 	candidate := candidates.Items[0].Recovery
 	selection := map[string]string{"id": candidate.ID, "revision": candidate.Revision, "order_type": "limit"}
 	for _, price := range []string{"", "0", "-1", "1e3"} {
