@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"trading-gateway/internal/executor"
 	"trading-gateway/internal/webhook"
 )
 
@@ -53,19 +54,20 @@ type recoverySignal struct {
 }
 
 type recoveryPreview struct {
-	ID        string    `json:"id"`
-	Revision  string    `json:"revision"`
-	Strategy  string    `json:"strategy"`
-	Account   string    `json:"account"`
-	Symbol    string    `json:"symbol"`
-	Action    string    `json:"action"`
-	OrderType string    `json:"order_type"`
-	Quantity  string    `json:"quantity"`
-	Percent   string    `json:"quantity_percent"`
-	Price     string    `json:"price"`
-	At        time.Time `json:"received_at"`
-	bindings  string
-	digest    [32]byte
+	ID            string    `json:"id"`
+	Revision      string    `json:"revision"`
+	Strategy      string    `json:"strategy"`
+	Account       string    `json:"account"`
+	Symbol        string    `json:"symbol"`
+	Action        string    `json:"action"`
+	OrderType     string    `json:"order_type"`
+	Quantity      string    `json:"quantity"`
+	Percent       string    `json:"quantity_percent"`
+	Price         string    `json:"price"`
+	At            time.Time `json:"received_at"`
+	OpenBudgetCap int       `json:"open_budget_cap,omitempty"`
+	bindings      string
+	digest        [32]byte
 }
 
 func (o *OrderRecovery) latest(ctxDone <-chan struct{}) (recoveryRequest, error) {
@@ -151,8 +153,18 @@ OR EXISTS(SELECT 1 FROM simulated_accounts WHERE id=?)`, routes[0].Account, rout
 		return recoveryPreview{}, row, err
 	}
 	revision := sha256.Sum256([]byte(row.ID + "\n" + bindings + "\n" + hex.EncodeToString(actual[:])))
-	return recoveryPreview{row.ID, hex.EncodeToString(revision[:]), strategy, routes[0].Account,
-		sig.Symbol, sig.Action, sig.OrderType, sig.Quantity, sig.Percent, sig.Price, row.At, bindings, actual}, row, nil
+	preview := recoveryPreview{
+		ID: row.ID, Revision: hex.EncodeToString(revision[:]), Strategy: strategy, Account: routes[0].Account,
+		Symbol: sig.Symbol, Action: sig.Action, OrderType: sig.OrderType, Quantity: sig.Quantity,
+		Percent: sig.Percent, Price: sig.Price, At: row.At, bindings: bindings, digest: actual,
+	}
+	if routes[0].MarginBudgetOnly {
+		switch sig.Action {
+		case "open_long", "open_short", "reverse_long", "reverse_short":
+			preview.OpenBudgetCap = executor.MarginBudgetOpenLimit
+		}
+	}
+	return preview, row, nil
 }
 
 var recoveryPrice = regexp.MustCompile(`^[0-9]{1,30}(\.[0-9]{1,18})?$`)

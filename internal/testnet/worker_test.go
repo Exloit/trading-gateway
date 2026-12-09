@@ -289,8 +289,21 @@ func TestMarginBudgetOnlyIsScopedToBybitLive(t *testing.T) {
 	bybitLive := NewLive(nil, "example", "bybit", true, false, nil)
 	venue := &bybitBudgetVenue{}
 	req, err := bybitLive.prepare(venue, open, route, false)
-	if err != nil || !req.Amount.Equal(decimal.NewFromInt(10)) {
+	if err != nil || !req.Amount.Equal(decimal.NewFromInt(9)) {
 		t.Fatalf("100%% budget: request=%+v err=%v", req, err)
+	}
+	for _, tc := range []struct {
+		percent, orderType, price string
+		want                      int64
+	}{
+		{"80", "market", "", 8},
+		{"100", "limit", "125", 7},
+	} {
+		input := alert{Symbol: symbol, Action: "open_long", Type: tc.orderType, Price: tc.price, QuantityPercent: tc.percent}
+		req, err := bybitLive.prepare(venue, input, route, false)
+		if err != nil || !req.Amount.Equal(decimal.NewFromInt(tc.want)) {
+			t.Fatalf("%s%% %s: request=%+v err=%v", tc.percent, tc.orderType, req, err)
+		}
 	}
 	if _, err := NewBybitPerpetual(nil, "example", nil).prepare(venue, open, route, false); err == nil {
 		t.Fatal("testnet accepted live-only margin budget mode")

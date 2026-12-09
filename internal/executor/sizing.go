@@ -18,6 +18,9 @@ const (
 	positionPercent Mode = "position_percent"
 )
 
+// MarginBudgetOpenLimit reserves part of the available balance on margin-budget opening orders.
+const MarginBudgetOpenLimit = 95
+
 type Sizing struct {
 	Mode       Mode
 	Side       string
@@ -123,7 +126,11 @@ func Size(in Sizing) (Sized, error) {
 		if !in.Value.IsPositive() || in.Value.GreaterThan(decimal.NewFromInt(100)) || in.ReduceOnly {
 			return Sized{}, errors.New("invalid balance percentage mode")
 		}
-		budget := in.Available.Mul(in.Value).Shift(-2)
+		percent := in.Value
+		if in.MarginBudgetOnly {
+			percent = decimal.Min(percent, decimal.NewFromInt(MarginBudgetOpenLimit))
+		}
+		budget := in.Available.Mul(percent).Shift(-2)
 		if !in.Perpetual && in.Side == "sell" {
 			base = budget
 		} else {

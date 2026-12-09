@@ -23,7 +23,7 @@
 
 ### Bybit 专用实盘永续账户
 
-Bybit USDT 永续实盘路由可设置 `margin_budget_only: true`，按实时可用保证金计算投入，允许省略 `max_order_notional` 和 `max_position`。开仓必须使用余额百分比。仍须匹配交易所实际杠杆，并通过交易对、可用保证金和交易所精度检查。100% 表示预算，交易所仍可能因费用或价格变化拒单。平仓可以省略数量，由网关查询实际持仓全平。
+Bybit USDT 永续实盘路由可设置 `margin_budget_only: true`，按实时可用保证金计算投入，允许省略 `max_order_notional` 和 `max_position`。开仓必须使用余额百分比。仍须匹配交易所实际杠杆，并通过交易对、可用保证金和交易所精度检查。该模式的开仓预算最多使用 95% 的可用保证金，低于 95% 的信号按原比例执行。市价、限价、补单以及反转的开仓部分均适用。平仓可以省略数量，由网关查询实际持仓全平。
 
 
 Bybit 实盘永续可以配置 `auto_bybit_symbol: true` 并省略 `symbols`。例如 `SOLUSDT`、`BYBIT:SOLUSDT.P`、`BINANCE:SOLUSDT.P` 都会解析为 `SOL/USDT:USDT`。网关再核对合约是否可交易，以及该标的的实际杠杆和保证金模式是否匹配。此配置可与保证金预算模式一同使用。

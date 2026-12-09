@@ -341,7 +341,10 @@ async function recoveryPanel(parent) {
   const {candidate} = await api("/console-api/order-recovery");
   if (!candidate) return;
   const panel = node("div", undefined, "panel");
-  const sizing = candidate.quantity || (candidate.quantity_percent ? candidate.quantity_percent + "% 可用资金" : "按策略配置");
+  const capped = candidate.open_budget_cap && Number(candidate.quantity_percent) > candidate.open_budget_cap;
+  let sizing = candidate.quantity || (candidate.quantity_percent ? candidate.quantity_percent + "% 可用资金" : "按策略配置");
+  if (capped) sizing = "开仓按 " + candidate.open_budget_cap + "% 可用保证金（原信号 " + candidate.quantity_percent + "%）";
+  else if (!candidate.quantity_percent && candidate.open_budget_cap) sizing += "，开仓最多 " + candidate.open_budget_cap + "%";
   const details = [candidate.strategy, candidate.account, candidate.symbol, candidate.action, sizing].join(" · ");
   panel.append(node("h2", "可补下单的最新信号"), node("p", time(candidate.received_at)), node("p", details));
   panel.append(button("补下单", () => {
