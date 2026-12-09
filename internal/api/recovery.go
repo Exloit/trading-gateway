@@ -64,6 +64,7 @@ type recoveryPreview struct {
 	Price     string    `json:"price"`
 	At        time.Time `json:"received_at"`
 	bindings  string
+	digest    [32]byte
 }
 
 func (o *OrderRecovery) latest(ctxDone <-chan struct{}) (recoveryRequest, error) {
