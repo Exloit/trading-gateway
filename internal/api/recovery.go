@@ -39,6 +39,7 @@ type recoveryRequest struct {
 	Body       string    `json:"body"`
 	Status     int       `json:"status"`
 	At         time.Time `json:"received_at"`
+	DurationMS int64     `json:"duration_ms"`
 	Truncated  bool      `json:"body_truncated"`
 	ReadFailed bool      `json:"body_read_failed"`
 }
@@ -97,15 +98,14 @@ type rejectedSignal struct {
 	TriggerPrice string           `json:"trigger_price,omitempty"`
 }
 
-func (o *OrderRecovery) archive(r *http.Request) ([]archivedSignal, error) {
+func (o *OrderRecovery) readRequests(r *http.Request, visit func(recoveryRequest)) error {
 	entries, err := os.ReadDir(o.LogDir)
 	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
+		return nil
 	}
 	if err != nil {
-		return nil, err
+		return err
 	}
-	var records []archivedSignal
 	for _, entry := range entries {
 		if !entry.Type().IsRegular() || !strings.HasPrefix(entry.Name(), "webhook-") || !strings.HasSuffix(entry.Name(), ".jsonl") {
 			continue
@@ -115,38 +115,44 @@ func (o *OrderRecovery) archive(r *http.Request) ([]archivedSignal, error) {
 			continue
 		}
 		if err != nil {
-			return nil, err
+			return err
 		}
 		scanner := bufio.NewScanner(file)
 		scanner.Buffer(make([]byte, 4096), 128<<10)
 		for scanner.Scan() {
 			if err := r.Context().Err(); err != nil {
 				file.Close()
-				return nil, err
+				return err
 			}
 			var row recoveryRequest
-			if json.Unmarshal(scanner.Bytes(), &row) != nil || row.Method != http.MethodPost ||
-				row.Status == 401 || row.Truncated || row.ReadFailed || row.At.IsZero() {
-				continue
+			if json.Unmarshal(scanner.Bytes(), &row) == nil && row.Method == http.MethodPost &&
+				row.Status != 401 && !row.Truncated && !row.ReadFailed && !row.At.IsZero() {
+				visit(row)
 			}
-			strategy, ok := strings.CutPrefix(row.Path, "/api/v1/webhook/")
-			if !ok || strategy == "" || strings.Contains(strategy, "/") {
-				continue
-			}
-			var signal recoverySignal
-			if json.Unmarshal([]byte(row.Body), &signal) != nil || signal.ID == "" || signal.Symbol == "" {
-				continue
-			}
-			records = append(records, archivedSignal{row, signal, strategy})
 		}
 		err = scanner.Err()
 		file.Close()
 		if err != nil {
-			return nil, err
+			return err
 		}
 	}
+	return nil
+}
+
+func (o *OrderRecovery) archive(r *http.Request) ([]archivedSignal, error) {
+	var records []archivedSignal
+	err := o.readRequests(r, func(row recoveryRequest) {
+		strategy, ok := strings.CutPrefix(row.Path, "/api/v1/webhook/")
+		if !ok || strategy == "" || strings.Contains(strategy, "/") {
+			return
+		}
+		var signal recoverySignal
+		if json.Unmarshal([]byte(row.Body), &signal) == nil && signal.ID != "" && signal.Symbol != "" {
+			records = append(records, archivedSignal{row, signal, strategy})
+		}
+	})
 	slices.SortFunc(records, func(a, b archivedSignal) int { return b.row.At.Compare(a.row.At) })
-	return records, nil
+	return records, err
 }
 
 func (o *OrderRecovery) inspect(r *http.Request, archived archivedSignal, records []archivedSignal) (*rejectedSignal, error) {
@@ -266,6 +272,20 @@ func (r *recoveryResponse) WriteHeader(code int)           { r.status = code }
 func (r *recoveryResponse) Write(body []byte) (int, error) { return len(body), nil }
 
 func (o *OrderRecovery) register(mux *http.ServeMux) {
+	mux.HandleFunc("GET /console-api/order-recovery/{request_id}", func(w http.ResponseWriter, r *http.Request) {
+		var payload json.RawMessage
+		err := o.readRequests(r, func(row recoveryRequest) {
+			if row.ID == r.PathValue("request_id") && row.Status >= 400 && strings.HasPrefix(row.Path, "/api/v1/webhook/") {
+				payload = tradingViewPayload(row.Body)
+			}
+		})
+		if err != nil {
+			unavailable(w)
+			return
+		}
+		output(w, http.StatusOK, map[string]string{"original_payload": formattedTradingViewPayload(payload)})
+	})
+
 	mux.HandleFunc("GET /console-api/order-recovery", func(w http.ResponseWriter, r *http.Request) {
 		filter := r.URL.Query()
 		var since int64

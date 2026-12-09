@@ -50,7 +50,7 @@ func consoleHandler(admin http.Handler, db *sql.DB, token string, channels map[s
 FROM simulated_accounts WHERE rowid > ? ORDER BY rowid LIMIT ?`, scanAccount))
 	mux.HandleFunc("GET /console-api/overview", consoleOverview(db, channels))
 	mux.HandleFunc("GET /console-api/signals", consoleSignals(db))
-	mux.HandleFunc("GET /console-api/signals/{id}", consoleTrace(db))
+	mux.HandleFunc("GET /console-api/signals/{id}", consoleTrace(db, recovery))
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
@@ -187,7 +187,7 @@ ORDER BY a.id DESC LIMIT 50`, before, before, since, params.Get("strategy"), par
 	}
 }
 
-func consoleTrace(db *sql.DB) http.HandlerFunc {
+func consoleTrace(db *sql.DB, recovery *OrderRecovery) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 		if err != nil || id <= 0 {
@@ -221,6 +221,31 @@ FROM webhook_alerts a LEFT JOIN feishu_outbox f ON f.alert_id=a.id WHERE a.id=?`
 			unavailable(w)
 			return
 		}
-		output(w, http.StatusOK, json.RawMessage(trace))
+		if recovery == nil {
+			output(w, http.StatusOK, json.RawMessage(trace))
+			return
+		}
+		var result struct {
+			Strategy string          `json:"strategy_id"`
+			SignalID string          `json:"signal_id"`
+			At       int64           `json:"received_at_ms"`
+			Payload  json.RawMessage `json:"payload"`
+		}
+		if err := json.Unmarshal([]byte(trace), &result); err != nil {
+			unavailable(w)
+			return
+		}
+		original, err := recovery.originalSignalPayload(r, result.Strategy, result.SignalID, result.At, result.Payload)
+		if err != nil {
+			unavailable(w)
+			return
+		}
+		var fields map[string]json.RawMessage
+		if err := json.Unmarshal([]byte(trace), &fields); err != nil {
+			unavailable(w)
+			return
+		}
+		fields["original_payload"], _ = json.Marshal(formattedTradingViewPayload(original))
+		output(w, http.StatusOK, fields)
 	}
 }

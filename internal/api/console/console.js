@@ -465,7 +465,14 @@ async function signals(parent, notify) {
   await apply();
 }
 
-function rejectedTrace(parent, item) {
+function showOriginalPayload(panel, payload) {
+  panel.append(node("h3", "TradingView 原始请求"));
+  panel.append(payload ? node("pre", payload) :
+    node("p", "原始请求日志不可用。"));
+}
+
+async function rejectedTrace(parent, item) {
+  const result = await api("/console-api/order-recovery/" + encodeURIComponent(item.request_id));
   const panel = node("article", undefined, "panel");
   panel.append(node("h2", "信号 " + item.signal_id),
     node("p", "网关拒绝入队 · HTTP " + item.status + " · " + time(item.received_at_ms)),
@@ -476,6 +483,7 @@ function rejectedTrace(parent, item) {
     ["动作", item.action], ["原订单类型", item.order_type], ["原信号数量", quantity],
     ["原信号触发价", item.trigger_price], ["原限价", item.price], ["信号时间", item.timestamp ? time(item.timestamp) : null]
   ]);
+  showOriginalPayload(panel, result.original_payload);
   parent.replaceChildren(panel);
   panel.scrollIntoView({block: "nearest"});
 }
@@ -498,8 +506,9 @@ async function trace(parent, id) {
   panel.append(node("p", receipt ? "飞书 · " + label(receipt.status) + " · 尝试 " + receipt.attempts + " 次" +
     (receipt.sent_at_ms ? " · " + time(receipt.sent_at_ms) : "") : "无飞书发送记录"));
   const payload = node("details");
-  payload.append(node("summary", "查看信号内容"), node("pre", JSON.stringify(result.payload, null, 2)));
+  payload.append(node("summary", "查看网关保存的信号内容"), node("pre", JSON.stringify(result.payload, null, 2)));
   panel.append(payload);
+  showOriginalPayload(panel, result.original_payload);
   parent.replaceChildren(panel);
   panel.scrollIntoView({block: "nearest"});
 }
