@@ -48,6 +48,7 @@ func consoleHandler(admin http.Handler, db *sql.DB, token string, channels map[s
 	mux.HandleFunc("PUT /api/v1/strategies/{id}", forward)
 	mux.HandleFunc("GET /console-api/local-accounts", list(db, `SELECT rowid,id,id,'local','simulation','',0,1,'',''
 FROM simulated_accounts WHERE rowid > ? ORDER BY rowid LIMIT ?`, scanAccount))
+	mux.HandleFunc("GET /console-api/exchange-positions", forward)
 	mux.HandleFunc("GET /console-api/overview", consoleOverview(db, channels))
 	mux.HandleFunc("GET /console-api/signals", consoleSignals(db))
 	mux.HandleFunc("GET /console-api/signals/{id}", consoleTrace(db, recovery))

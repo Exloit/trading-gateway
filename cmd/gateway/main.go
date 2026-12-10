@@ -116,7 +116,7 @@ func run(ctx context.Context, logger *slog.Logger, backup, initAdmin string) err
 			return err
 		}
 	}
-	var exchangeWorkers []*testnet.Worker
+	var exchangeWorkers, positionWorkers []*testnet.Worker
 	selected := make(map[string]bool)
 	liveAccounts := make(map[string]api.LiveAccount)
 	liveEnabled := os.Getenv("TG_ENABLE_LIVE_TRADING") == "true"
@@ -194,9 +194,12 @@ func run(ctx context.Context, logger *slog.Logger, backup, initAdmin string) err
 		if entry.perpetual && cfg.RemoteLeverageLimit {
 			worker.EnableLeverageLimit()
 		}
+		if worker.EnablePositionSync() {
+			positionWorkers = append(positionWorkers, worker)
+		}
 		exchangeWorkers = append(exchangeWorkers, worker)
 	}
-	api.Register(mux, db, cfg.AdminToken, vault, liveAccounts, cfg.NotificationDigests)
+	api.Register(mux, db, cfg.AdminToken, vault, liveAccounts, cfg.NotificationDigests, positionWorkers...)
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		if err := db.PingContext(r.Context()); err != nil {
@@ -243,6 +246,9 @@ func run(ctx context.Context, logger *slog.Logger, backup, initAdmin string) err
 				}
 			}
 		})
+	}
+	for _, worker := range positionWorkers {
+		workers.Go(func() { worker.RunPositionSync(workerCtx) })
 	}
 	for _, exchangeWorker := range exchangeWorkers {
 		workers.Go(func() {

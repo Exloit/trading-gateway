@@ -17,7 +17,7 @@ import (
 	"trading-gateway/internal/testnet"
 )
 
-func Register(mux *http.ServeMux, db *sql.DB, token string, vault *security.Vault, liveAccounts map[string]LiveAccount, notificationDigests map[string][32]byte) {
+func Register(mux *http.ServeMux, db *sql.DB, token string, vault *security.Vault, liveAccounts map[string]LiveAccount, notificationDigests map[string][32]byte, positionWorkers ...*testnet.Worker) {
 	if token == "" {
 		return
 	}
@@ -105,6 +105,15 @@ func Register(mux *http.ServeMux, db *sql.DB, token string, vault *security.Vaul
 			}
 		})
 	}
+	protected("GET /console-api/exchange-positions", func(w http.ResponseWriter, r *http.Request) {
+		accounts := []testnet.PositionAccount{}
+		for _, worker := range positionWorkers {
+			if snapshot, ok := worker.PositionSnapshot(r.Context()); ok {
+				accounts = append(accounts, snapshot)
+			}
+		}
+		output(w, http.StatusOK, map[string]any{"accounts": accounts})
+	})
 	protected("GET /api/v1/positions", list(db, `SELECT rowid,account_id,symbol,quantity,entry_price,margin,leverage
   FROM simulated_positions WHERE rowid > ? AND quantity <> '0' ORDER BY rowid LIMIT ?`, scanPosition))
 	protected("GET /api/v1/balances", list(db, `SELECT rowid, account_id, asset, amount FROM simulated_balances WHERE rowid > ? ORDER BY rowid LIMIT ?`, scanBalance))

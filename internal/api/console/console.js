@@ -7,7 +7,8 @@ let requiresLogin = false;
 let orderRecovery = false;
 const nav = document.querySelector("nav");
 const logout = document.querySelector("#logout");
-const titles = {overview: "概览", strategies: "策略与路由", accounts: "交易账户", signals: "信号与订单", notifications: "通知", administration: "管理员与审计"};
+const titles = {overview: "概览", strategies: "策略与路由", accounts: "交易账户", positions: "交易所持仓",
+  signals: "信号与订单", notifications: "通知", administration: "管理员与审计"};
 const labels = {
   live: "实盘", demo: "模拟盘", testnet: "测试网", simulation: "本地模拟", unknown: "未识别",
   spot: "现货", usdt_perpetual: "USDT 永续", pending: "待处理", processing: "处理中",
@@ -160,6 +161,45 @@ async function accounts(parent) {
     return [account.name + " (" + account.id + ")", account.exchange, label(account.environment),
       account.enabled ? "启用" : "停用", linked.map(route => route.id).join("、") || "—", control];
   }));
+}
+
+async function positions(parent) {
+  const accountGroups = node("div");
+  const actions = node("div", undefined, "actions");
+  actions.append(button("刷新持仓列表", load));
+  parent.append(actions, accountGroups);
+  await load();
+
+  async function load() {
+    const {accounts} = await api("/console-api/exchange-positions");
+    const groups = document.createDocumentFragment();
+    if (!accounts?.length) {
+      groups.append(node("p", "当前没有配置永续合约账户", "panel"));
+    }
+    const statusLabels = {syncing: "同步中", ready: "已同步", stale: "同步失败", disabled: "已停用"};
+    const exchanges = {bybit: "Bybit", binance: "Binance"};
+    const directions = {long: "多仓", short: "空仓"};
+    const marginModes = {cross: "全仓", isolated: "逐仓", portfolio: "组合保证金"};
+    for (const account of accounts ?? []) {
+      const group = node("section");
+      const exchange = exchanges[account.exchange] ?? account.exchange;
+      const status = statusLabels[account.status] ?? "状态未知";
+      group.append(node("h2", [exchange, account.account_id, label(account.environment)].join(" · ")));
+      group.append(node("p", account.updated_at_ms
+        ? status + " · 最近一次更新 " + time(account.updated_at_ms)
+        : status + " · 尚无持仓快照"));
+      const empty = account.status === "ready" ? "当前无持仓" : "暂时无法确认当前持仓";
+      table(group, ["合约", "方向", "数量（基础币）", "开仓均价", "最近标记价", "最近未实现盈亏（USDT）", "杠杆", "保证金模式"],
+        (account.positions ?? []).map(position => [
+          position.symbol, directions[position.side] ?? position.side, position.quantity,
+          position.entry_price || null, position.mark_price || null, position.unrealized_pnl || null,
+          position.leverage ? position.leverage + "×" : null,
+          (marginModes[position.margin_mode] ?? position.margin_mode) || null
+        ]), empty);
+      groups.append(group);
+    }
+    accountGroups.replaceChildren(groups);
+  }
 }
 
 function webhookPath(id, notify = false) {
@@ -619,7 +659,7 @@ async function render() {
   message();
   const parent = node("div");
   content.replaceChildren(parent);
-  const pages = {overview, accounts, strategies, signals, administration, notifications: target => signals(target, true)};
+  const pages = {overview, accounts, positions, strategies, signals, administration, notifications: target => signals(target, true)};
   try { await pages[page](parent); }
   catch (error) { if (parent.isConnected) message(error.message, true); }
 }

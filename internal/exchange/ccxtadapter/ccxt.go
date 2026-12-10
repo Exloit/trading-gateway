@@ -33,13 +33,16 @@ type Credentials struct {
 }
 
 type Adapter struct {
-	client          sdk
-	venue           string
-	perpetual       bool
-	authenticated   bool
-	portfolioMargin bool
-	mu              sync.Mutex
-	markets         map[string]ccxt.MarketInterface
+	client            sdk
+	venue             string
+	perpetual         bool
+	authenticated     bool
+	streamEnvironment string
+	streamKey         string
+	streamSecret      string
+	portfolioMargin   bool
+	mu                sync.Mutex
+	markets           map[string]ccxt.MarketInterface
 }
 
 func New(venue string, perpetual bool, environment string, creds Credentials) (*Adapter, error) {
@@ -127,7 +130,8 @@ func New(venue string, perpetual bool, environment string, creds Credentials) (*
 			return nil, err
 		}
 	}
-	return &Adapter{client: client, venue: venue, perpetual: perpetual, authenticated: authenticated, portfolioMargin: environment == "live_pm"}, nil
+	return &Adapter{client: client, venue: venue, perpetual: perpetual, authenticated: authenticated,
+		portfolioMargin: environment == "live_pm", streamEnvironment: environment, streamKey: creds.Key, streamSecret: creds.Secret}, nil
 }
 
 func sandbox(client sdk, demo bool) (err error) {

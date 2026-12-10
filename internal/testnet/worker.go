@@ -33,6 +33,7 @@ type Worker struct {
 	connect         func([]byte) (Venue, error)
 	encrypted       []byte
 	venue           Venue
+	positions       *positionCache
 }
 
 // New creates a worker for one explicitly configured testnet spot account. Tick is called serially.
@@ -70,10 +71,15 @@ func (w *Worker) EnableLeverageLimit() {
 	w.maxLeverage = 5
 }
 
-func (w *Worker) client(ctx context.Context) (Venue, error) {
+func (w *Worker) activeCredentials(ctx context.Context) ([]byte, error) {
 	var ciphertext []byte
 	err := w.db.QueryRowContext(ctx, `SELECT encrypted_credentials FROM exchange_accounts
   WHERE id=? AND exchange=? AND environment=? AND enabled=1 AND network=? AND portfolio_margin=?`, w.accountID, w.exchange, w.environment, w.network, w.portfolioMargin).Scan(&ciphertext)
+	return ciphertext, err
+}
+
+func (w *Worker) client(ctx context.Context) (Venue, error) {
+	ciphertext, err := w.activeCredentials(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -99,6 +105,10 @@ func (w *Worker) Tick(ctx context.Context) error {
 		venue, err := w.client(ctx)
 		if err != nil {
 			return err
+		}
+		if w.positions != nil {
+			w.positions.invalidate()
+			defer w.positions.refreshSoon()
 		}
 		err = executor.Reconcile(ctx, w.db, venue, active, time.Now())
 		if errors.Is(err, sql.ErrNoRows) {
@@ -167,9 +177,14 @@ func (w *Worker) Tick(ctx context.Context) error {
 		input.Quantity, input.QuantityPercent = "", ""
 		route.QuantityMode, route.QuantityValue = string(executor.SignalQuantity), ""
 	}
-	req, err := w.prepare(venue, input, route, followup != "")
+	req, err := w.prepareWithPositionCache(venue, input, route, followup != "", openAction != "")
 	if err != nil {
 		return storage.Finish(ctx, w.db, lease, time.Now(), "testnet_preparation_failed")
+	}
+	if w.positions != nil {
+		w.positions.orderStarting()
+		defer w.positions.refreshSoon()
+		defer w.positions.invalidate()
 	}
 	if openAction != "" {
 		return executor.SubmitReversalClose(ctx, w.db, venue, lease, req, time.Now(), openAction)
@@ -186,14 +201,36 @@ type alert struct {
 	QuantityPercent string `json:"quantity_percent"`
 }
 
-func (w *Worker) prepare(venue Venue, input alert, route webhook.Binding, requireFlat bool) (exchange.OrderRequest, error) {
-	symbol, ok := route.Symbols[input.Symbol]
+func (w *Worker) routeSymbol(input alert, route webhook.Binding) (string, bool) {
 	if route.AutoBybitSymbol {
 		if w.environment != "live" || w.exchange != "bybit" || route.Market != "usdt_perpetual" {
-			return exchange.OrderRequest{}, errors.New("automatic symbol selection requires Bybit live USDT perpetual")
+			return "", false
 		}
-		symbol, ok = exchange.NormalizeBybitPerpetualSymbol(input.Symbol)
+		return exchange.NormalizeBybitPerpetualSymbol(input.Symbol)
 	}
+	symbol, ok := route.Symbols[input.Symbol]
+	return symbol, ok
+}
+
+func (w *Worker) prepareWithPositionCache(venue Venue, input alert, route webhook.Binding, requireFlat, reversal bool) (exchange.OrderRequest, error) {
+	if w.positions != nil && route.Market == "usdt_perpetual" && !requireFlat && !reversal &&
+		(input.Action == "close_long" || input.Action == "close_short") && input.Quantity == "" && input.QuantityPercent == "" {
+		symbol, known := w.routeSymbol(input, route)
+		if known {
+			position, epoch, ok := w.positions.position(symbol, input.Action, w.encrypted)
+			if ok {
+				req, err := w.prepare(cachedPositionVenue{Venue: venue, position: position}, input, route, false)
+				if err == nil && w.positions.valid(epoch, w.encrypted) {
+					return req, nil
+				}
+			}
+		}
+	}
+	return w.prepare(venue, input, route, requireFlat)
+}
+
+func (w *Worker) prepare(venue Venue, input alert, route webhook.Binding, requireFlat bool) (exchange.OrderRequest, error) {
+	symbol, ok := w.routeSymbol(input, route)
 	if !ok {
 		return exchange.OrderRequest{}, errors.New("unrecognized route symbol")
 	}
