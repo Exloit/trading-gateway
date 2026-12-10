@@ -8,8 +8,8 @@
 
 **Tech Stack:** Go, CCXT, existing Go HTTP console and JavaScript.
 
-- [ ] Implement full Bybit and Binance position retrieval with fixture tests, including Bybit pagination and Portfolio Margin.
-- [ ] Add independent account snapshot synchronization and state storage. Verify concurrent update, failure, credential lifecycle and routing isolation.
-- [ ] Add the admin positions menu and authenticated endpoint. Verify empty, unavailable and stale accounts display distinctly.
-- [ ] Wire private stream updates and trading fallback where reliable, checking reconnects and pending fills.
-- [ ] Verify the GitHub build and downloaded artifacts, then document tested capabilities and rollout status.
+- [x] Implement full Bybit and Binance position retrieval with fixture tests, including Bybit pagination and Portfolio Margin.
+- [x] Add independent account snapshot synchronization and state storage. Verify concurrent update, failure, credential lifecycle and routing isolation.
+- [x] Add the admin positions menu and authenticated endpoint. Verify empty, unavailable and stale accounts display distinctly.
+- [x] Wire private stream updates and trading fallback where reliable, checking reconnects and pending fills.
+- [x] Verify the GitHub build and downloaded artifacts, then document tested capabilities and rollout status.
