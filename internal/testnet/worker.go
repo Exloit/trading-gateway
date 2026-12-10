@@ -164,6 +164,8 @@ func (w *Worker) Tick(ctx context.Context) error {
 		} else {
 			openAction, input.Action = "open_short", "close_long"
 		}
+		input.Quantity, input.QuantityPercent = "", ""
+		route.QuantityMode, route.QuantityValue = string(executor.SignalQuantity), ""
 	}
 	req, err := w.prepare(venue, input, route, followup != "")
 	if err != nil {
