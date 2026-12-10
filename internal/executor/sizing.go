@@ -9,13 +9,13 @@ import (
 type Mode string
 
 const (
-	FixedQuantity   Mode = "fixed_base"
-	FixedNotional   Mode = "fixed_notional"
-	FixedMargin     Mode = "fixed_margin"
-	BalancePercent  Mode = "balance_percent"
-	SignalQuantity  Mode = "signal_quantity"
-	TargetPosition  Mode = "target_position"
-	positionPercent Mode = "position_percent"
+	FixedQuantity  Mode = "fixed_base"
+	FixedNotional  Mode = "fixed_notional"
+	FixedMargin    Mode = "fixed_margin"
+	BalancePercent Mode = "balance_percent"
+	SignalQuantity Mode = "signal_quantity"
+	TargetPosition Mode = "target_position"
+	FullPosition   Mode = "full_position"
 )
 
 // MarginBudgetOpenLimit reserves part of the available balance on margin-budget opening orders.
@@ -52,32 +52,26 @@ type Sized struct {
 
 // ResolveQuantity selects a quantity source before applying exchange rules.
 func ResolveQuantity(routeMode, routeValue, quantity, percent string, reduceOnly bool) (Mode, decimal.Decimal, error) {
+	if reduceOnly {
+		return FullPosition, decimal.Zero, nil
+	}
 	mode := Mode(routeMode)
 	if mode == "" {
 		mode = SignalQuantity
 	}
 	if percent != "" {
-		if quantity != "" || (!reduceOnly && mode != SignalQuantity) {
+		if quantity != "" || mode != SignalQuantity {
 			return "", decimal.Zero, errors.New("signal percentage conflicts with configured quantity")
 		}
 		value, err := decimal.NewFromString(percent)
 		if err != nil || !value.IsPositive() || value.GreaterThan(decimal.NewFromInt(100)) {
 			return "", decimal.Zero, errors.New("invalid signal percentage")
 		}
-		if reduceOnly {
-			return positionPercent, value, nil
-		}
 		return BalancePercent, value, nil
-	}
-	if reduceOnly && mode == BalancePercent {
-		mode = SignalQuantity
 	}
 	raw := routeValue
 	if mode == SignalQuantity {
 		raw = quantity
-		if reduceOnly && raw == "" {
-			return mode, decimal.Zero, nil
-		}
 	}
 	value, err := decimal.NewFromString(raw)
 	return mode, value, err
@@ -117,11 +111,11 @@ func Size(in Sizing) (Sized, error) {
 			return Sized{}, errors.New("fixed margin requires a perpetual opening order")
 		}
 		base = divideDown(in.Value.Mul(leverage), in.Price)
-	case positionPercent:
-		if !in.ReduceOnly || !in.Value.IsPositive() || in.Value.GreaterThan(decimal.NewFromInt(100)) {
-			return Sized{}, errors.New("invalid close percentage")
+	case FullPosition:
+		if !in.ReduceOnly {
+			return Sized{}, errors.New("full position requires a reduce-only order")
 		}
-		base = in.Position.Abs().Mul(in.Value).Shift(-2)
+		base = in.Position.Abs()
 	case BalancePercent:
 		if !in.Value.IsPositive() || in.Value.GreaterThan(decimal.NewFromInt(100)) || in.ReduceOnly {
 			return Sized{}, errors.New("invalid balance percentage mode")
@@ -150,8 +144,12 @@ func Size(in Sizing) (Sized, error) {
 	notional := base.Mul(in.Price)
 	if !amount.IsPositive() || amount.LessThan(in.MinimumAmount) ||
 		(in.MaximumAmount.IsPositive() && amount.GreaterThan(in.MaximumAmount)) ||
-		notional.LessThan(in.MinimumNotional) || (in.MaximumNotional.IsPositive() && notional.GreaterThan(in.MaximumNotional)) {
+		notional.LessThan(in.MinimumNotional) ||
+		(in.Mode != FullPosition && in.MaximumNotional.IsPositive() && notional.GreaterThan(in.MaximumNotional)) {
 		return Sized{}, errors.New("order is outside amount or notional limits")
+	}
+	if in.Mode == FullPosition && !base.Equal(in.Position.Abs()) {
+		return Sized{}, errors.New("position cannot be closed exactly at the exchange amount step")
 	}
 	next := in.Position.Add(base.Mul(direction))
 	if in.ReduceOnly {

@@ -152,7 +152,12 @@ func TestPerpetualReverseClosesBeforeOpening(t *testing.T) {
   WHERE a.leg=1 AND b.leg=2`).Scan(&firstQty, &secondQty); err != nil || firstQty != "2" || secondQty != "1" {
 		t.Fatalf("reversal legs=%q,%q err=%v", firstQty, secondQty, err)
 	}
-	submit("close", "close_short", "")
+	submit("close", "close_short", "0.1")
+	var closeQty string
+	if err := db.QueryRow(`SELECT o.quantity FROM orders o JOIN execution_tasks t ON t.id=o.task_id
+JOIN webhook_alerts a ON a.id=t.alert_id WHERE a.signal_id='close'`).Scan(&closeQty); err != nil || closeQty != secondQty {
+		t.Fatalf("closed %q, opened %q, err=%v", closeQty, secondQty, err)
+	}
 	var cash string
 	if err := db.QueryRow("SELECT amount FROM simulated_balances WHERE asset='USDT'").Scan(&cash); err != nil || cash != "1000" {
 		t.Fatalf("settled funds=%q err=%v", cash, err)

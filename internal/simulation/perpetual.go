@@ -89,13 +89,12 @@ func executePerpetual(ctx context.Context, tx *sql.Tx, lease storage.Lease, orde
 	}
 	if (order.Action == "reverse_long" || order.Action == "reverse_short") && !p.base.IsZero() {
 		closeInput := size
-		closeInput.Mode = executor.SignalQuantity
-		closeInput.Value = p.base.Abs()
+		closeInput.Mode = executor.FullPosition
 		closeInput.ReduceOnly = true
 		closeInput.Side = targetSide
 		closeInput.Position = p.base
 		closed, err := executor.Size(closeInput)
-		if err != nil || !closed.Base.Equal(p.base.Abs()) {
+		if err != nil {
 			return settle(ctx, tx, lease.ID, "rejected", "could_not_close_before_reverse")
 		}
 		remaining, funds := closePosition(p, available, price, closed.Base)
@@ -107,9 +106,6 @@ func executePerpetual(ctx context.Context, tx *sql.Tx, lease storage.Lease, orde
 	}
 	if !closeOnly && leg == 1 && !p.base.IsZero() && p.leverage != leverage {
 		return settle(ctx, tx, lease.ID, "rejected", "leverage_change_with_open_position")
-	}
-	if closeOnly && mode == executor.SignalQuantity && value.IsZero() {
-		value = p.base.Abs()
 	}
 	size.Mode, size.Value, size.Side, size.ReduceOnly = mode, value, targetSide, closeOnly
 	size.Position = p.base
