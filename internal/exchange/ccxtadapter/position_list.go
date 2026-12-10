@@ -191,6 +191,9 @@ func (a *Adapter) listBinancePositions(client *ccxt.Binanceusdm) ([]exchange.Pos
 	if risk.Err != nil {
 		return nil, risk.Err
 	}
+	if risk.Value == nil {
+		return nil, errors.New("malformed Binance position list")
+	}
 	positions := []exchange.PositionDetail{}
 	if len(risk.Value) == 0 {
 		return positions, nil

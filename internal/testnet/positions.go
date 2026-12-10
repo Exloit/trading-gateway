@@ -114,6 +114,7 @@ func (p *positionCache) reset(key []byte, status string) {
 func (p *positionCache) refresh(source positionSource) {
 	p.mu.Lock()
 	epoch := p.epoch
+	started := time.Now()
 	p.mu.Unlock()
 	rows, err := source.ListPositions()
 	p.mu.Lock()
@@ -123,7 +124,7 @@ func (p *positionCache) refresh(source positionSource) {
 		p.epoch++
 		return
 	}
-	p.rows, p.updated, p.status = rows, time.Now(), "ready"
+	p.rows, p.updated, p.status = rows, started, "ready"
 	p.confirmed = epoch
 }
 
@@ -164,6 +165,8 @@ func (w *Worker) RunPositionSync(ctx context.Context) {
 	defer refresh.Stop()
 	check := time.NewTicker(5 * time.Second)
 	defer check.Stop()
+	changes := time.NewTicker(time.Second)
+	defer changes.Stop()
 	var key []byte
 	var source positionSource
 	var cancel context.CancelFunc
@@ -221,8 +224,12 @@ func (w *Worker) RunPositionSync(ctx context.Context) {
 			syncAccount(false)
 		case <-refresh.C:
 			syncAccount(true)
-		case <-p.wake:
-			syncAccount(true)
+		case <-changes.C:
+			select {
+			case <-p.wake:
+				syncAccount(true)
+			default:
+			}
 		}
 	}
 }

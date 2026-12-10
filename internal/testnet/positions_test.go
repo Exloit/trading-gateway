@@ -30,6 +30,15 @@ func TestCachedPositionUsesOnlyMatchingFreshSnapshot(t *testing.T) {
 			t.Fatal("position lookup crossed the symbol, side or account")
 		}
 	}
+	p.changed(exchange.PositionChange{Verified: true, SymbolID: "BTCUSDT", Sequence: 1})
+	p.confirmed = p.epoch
+	if _, _, ok := p.position(symbol, "close_long", key); ok {
+		t.Fatal("a REST snapshot behind the latest stream event was used")
+	}
+	p.rows[0].Sequence = 1
+	if _, _, ok := p.position(symbol, "close_long", key); !ok {
+		t.Fatal("a matched stream and REST snapshot was skipped")
+	}
 	p.invalidate()
 	if p.valid(epoch, key) {
 		t.Fatal("an intervening event did not invalidate the prepared order")

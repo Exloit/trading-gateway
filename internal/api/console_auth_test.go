@@ -59,6 +59,9 @@ func TestWebConsoleAuthentication(t *testing.T) {
 	if response := request("GET", "/api/v1/accounts", "", "", "", nil); response.Code != 401 {
 		t.Fatalf("unauthenticated: %d", response.Code)
 	}
+	if response := request("GET", "/console-api/exchange-positions", "", "", "", nil); response.Code != 401 {
+		t.Fatalf("unauthenticated positions: %d", response.Code)
+	}
 	login := request("POST", "/console-api/login", origin, "", `{"username":"owner","password":"fixture-password-123"}`, nil)
 	if login.Code != 200 {
 		t.Fatalf("login: %d %s", login.Code, login.Body)
@@ -66,6 +69,10 @@ func TestWebConsoleAuthentication(t *testing.T) {
 	cookies := login.Result().Cookies()
 	if len(cookies) != 1 || !cookies[0].Secure || !cookies[0].HttpOnly {
 		t.Fatal("missing secure session cookie")
+	}
+	if result := request("GET", "/console-api/exchange-positions", origin, "", "", cookies); result.Code != 200 ||
+		result.Body.String() != "{\"accounts\":[]}\n" {
+		t.Fatalf("authenticated positions: %d %s", result.Code, result.Body)
 	}
 	if result := request("POST", "/console-api/logout", origin, "", "", cookies); result.Code != 403 {
 		t.Fatalf("without CSRF: %d", result.Code)
