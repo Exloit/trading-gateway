@@ -26,7 +26,7 @@ VALUES ('venue','Venue','bybit','testnet',0,X'AB')`); err != nil {
 		t.Fatal(err)
 	}
 	mux := http.NewServeMux()
-	Register(mux, db, "fixture-token", nil, nil, nil)
+	Register(mux, db, "fixture-token", nil, nil, nil, nil)
 	request := func(method, path, body string, expected int) {
 		t.Helper()
 		req := httptest.NewRequest(method, path, strings.NewReader(body))

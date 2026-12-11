@@ -22,7 +22,7 @@ Linux 可用 systemd 运行 GitHub Actions 产物，使用服务用户和持久�
 
 在 OKX 全球站为此用途单独创建仅读取、绑定部署 IP 的 Key。凭证文件按 API Key、API Secret、Passphrase 三行保存，限制文件权限，不写入普通环境变量、策略、代码或日志。`TG_OKX_POSITIONS_CREDENTIALS_FILE` 只保存服务可读的凭证文件路径，不设置时不启用。
 
-systemd 部署建议用 `systemd-creds encrypt --with-key=host --name=okx-positions 输入文件 加密凭证文件` 加密存放。服务 drop-in 的 `[Service]` 配置中设置 `LoadCredentialEncrypted=okx-positions:/绝对路径/加密凭证文件` 和 `Environment=TG_OKX_POSITIONS_CREDENTIALS_FILE=/run/credentials/trading-gateway.service/okx-positions`（服务名不同时替换相应路径）。重载 systemd 并重启网关后，在「交易所持仓」核对带「仅查询」标签的 OKX 快照。该配置不使用交易账户或实盘交易开关，只查询 USDT 永续合约；移除配置并重启即停用。
+systemd 部署建议用 `systemd-creds encrypt --with-key=host --name=okx-positions 输入文件 加密凭证文件` 加密存放。服务 drop-in 的 `[Service]` 配置中设置 `LoadCredentialEncrypted=okx-positions:/绝对路径/加密凭证文件` 和 `Environment=TG_OKX_POSITIONS_CREDENTIALS_FILE=/run/credentials/trading-gateway.service/okx-positions`（服务名不同时替换相应路径）。重载 systemd 并重启网关后，在「交易所持仓」核对带「仅查询」标签的 OKX 快照。该配置不使用交易账户或实盘交易开关，只读查询 USDT 永续合约和交易账户现金余额；移除配置并重启即停用。持仓每 30 秒、现货资产每 60 秒查询一次，互不影响。
 
 ## 飞书与排错
 

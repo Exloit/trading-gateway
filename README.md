@@ -94,7 +94,9 @@ tar -xzf ccxt-linux-amd64.tar.gz
 
 ### OKX 实盘持仓（仅查询）
 
-可独立配置 OKX 全球站 USDT 永续的持仓展示，不注册交易账户，也不启用实盘下单。网关从 `TG_OKX_POSITIONS_CREDENTIALS_FILE` 指定的服务专用文件加载凭证，在启动和每 30 秒查询持仓。管理员可在「交易所持仓」查看最新快照。建议使用仅有读取权限、绑定部署 IP 的 Key。详见 [部署说明](docs/wiki/Operations.md#okx-实盘持仓仅查询)。
+可独立配置 OKX 全球站 USDT 永续持仓和交易账户现金余额展示，不注册交易账户，也不启用实盘下单。网关从 `TG_OKX_POSITIONS_CREDENTIALS_FILE` 指定的服务专用文件加载凭证，每 30 秒查询持仓、每 60 秒查询余额。建议使用仅有读取权限、绑定部署 IP 的 Key。详见 [部署说明](docs/wiki/Operations.md#okx-实盘持仓仅查询)。
+
+「交易所持仓」也为已启用的 Binance、Bybit 和 OKX 支持账户读取现货资产，无需配置订单 Worker。各账户的余额、可用金额及估值与永续持仓分开显示；估值为公开现货行情参考值。详见 [查看持仓与资产](docs/wiki/Accounts-and-Sizing.md#交易所持仓)。
 
 ### Bybit Testnet USDT 永续
 

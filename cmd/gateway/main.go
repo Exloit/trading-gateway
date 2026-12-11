@@ -21,6 +21,7 @@ import (
 
 	"trading-gateway/internal/api"
 	"trading-gateway/internal/config"
+	"trading-gateway/internal/exchange"
 	"trading-gateway/internal/exchange/ccxtadapter"
 	"trading-gateway/internal/security"
 	"trading-gateway/internal/simulation"
@@ -215,7 +216,17 @@ func run(ctx context.Context, logger *slog.Logger, backup, initAdmin string) err
 		}
 		positionSources = append(positionSources, okxPositions)
 	}
-	api.Register(mux, db, cfg.AdminToken, vault, liveAccounts, cfg.NotificationDigests, positionSources...)
+	var monitor *spotMonitor
+	var spotSnapshots api.SpotSnapshots
+	if cfg.AdminToken != "" {
+		var okxWallet func(context.Context) ([]exchange.SpotAsset, error)
+		if okxPositions != nil {
+			okxWallet = okxPositions.listSpot
+		}
+		monitor = newSpotMonitor(db, vault, okxWallet)
+		spotSnapshots = monitor.snapshots
+	}
+	api.Register(mux, db, cfg.AdminToken, vault, liveAccounts, cfg.NotificationDigests, spotSnapshots, positionSources...)
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		if err := db.PingContext(r.Context()); err != nil {
@@ -268,6 +279,9 @@ func run(ctx context.Context, logger *slog.Logger, backup, initAdmin string) err
 	}
 	if okxPositions != nil {
 		workers.Go(func() { okxPositions.run(workerCtx) })
+	}
+	if monitor != nil && (vault != nil || okxPositions != nil) {
+		workers.Go(func() { monitor.run(workerCtx) })
 	}
 	for _, exchangeWorker := range exchangeWorkers {
 		workers.Go(func() {

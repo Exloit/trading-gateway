@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"trading-gateway/internal/exchange"
 	"trading-gateway/internal/security"
 	"trading-gateway/internal/simulation"
 	"trading-gateway/internal/testnet"
@@ -22,7 +23,9 @@ type PositionSnapshotSource interface {
 	PositionSnapshot(context.Context) (testnet.PositionAccount, bool)
 }
 
-func Register(mux *http.ServeMux, db *sql.DB, token string, vault *security.Vault, liveAccounts map[string]LiveAccount, notificationDigests map[string][32]byte, positionSources ...PositionSnapshotSource) {
+type SpotSnapshots func(context.Context) ([]exchange.SpotAccount, error)
+
+func Register(mux *http.ServeMux, db *sql.DB, token string, vault *security.Vault, liveAccounts map[string]LiveAccount, notificationDigests map[string][32]byte, spotSnapshots SpotSnapshots, positionSources ...PositionSnapshotSource) {
 	if token == "" {
 		return
 	}
@@ -117,7 +120,17 @@ func Register(mux *http.ServeMux, db *sql.DB, token string, vault *security.Vaul
 				accounts = append(accounts, snapshot)
 			}
 		}
-		output(w, http.StatusOK, map[string]any{"accounts": accounts})
+		var assets []exchange.SpotAccount
+		var err error
+		if spotSnapshots != nil {
+			assets, err = spotSnapshots(r.Context())
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		output(w, http.StatusOK, struct {
+			Accounts        []testnet.PositionAccount `json:"accounts"`
+			SpotAccounts    []exchange.SpotAccount    `json:"spot_accounts,omitempty"`
+			SpotUnavailable bool                      `json:"spot_unavailable,omitempty"`
+		}{Accounts: accounts, SpotAccounts: assets, SpotUnavailable: err != nil})
 	})
 	protected("GET /api/v1/positions", list(db, `SELECT rowid,account_id,symbol,quantity,entry_price,margin,leverage
   FROM simulated_positions WHERE rowid > ? AND quantity <> '0' ORDER BY rowid LIMIT ?`, scanPosition))

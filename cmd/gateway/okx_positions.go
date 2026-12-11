@@ -16,9 +16,10 @@ const okxPositionsInterval = 30 * time.Second
 // The display source is separate from exchangeWorkers and liveAccounts. It
 // has no account record, order methods, or task queue access.
 type okxPositionSnapshot struct {
-	mu    sync.RWMutex
-	state testnet.PositionAccount
-	list  func(context.Context) ([]exchange.PositionDetail, error)
+	mu       sync.RWMutex
+	state    testnet.PositionAccount
+	list     func(context.Context) ([]exchange.PositionDetail, error)
+	listSpot func(context.Context) ([]exchange.SpotAsset, error)
 }
 
 func configuredOKXPositions() (*okxPositionSnapshot, error) {
@@ -30,7 +31,9 @@ func configuredOKXPositions() (*okxPositionSnapshot, error) {
 	if err != nil {
 		return nil, err
 	}
-	return newOKXPositionSnapshot(client.ListPositions), nil
+	snapshot := newOKXPositionSnapshot(client.ListPositions)
+	snapshot.listSpot = client.ListSpotAssets
+	return snapshot, nil
 }
 
 func newOKXPositionSnapshot(list func(context.Context) ([]exchange.PositionDetail, error)) *okxPositionSnapshot {

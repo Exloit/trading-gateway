@@ -1,5 +1,7 @@
 # 验证历史
 
+- 2026-12-12，现货资产显示：JavaScript 语法检查及 Playwright 模拟桌面、320px 手机验收通过，覆盖独立持仓/余额状态、缺失值与零、小额折叠、钱包别名、资产专用账户。新增各交易所签名/钱包数据、精确估值、状态隔离、凭证轮换和鉴权的 Go 回归，待 GitHub Actions 构建执行。未访问真实交易所账户或部署。
+
 - 2026-12-11，OKX 实盘持仓上线：Actions [48743294787](https://github.com/Exloit/trading-gateway/actions/runs/48743294787) 的两份产物通过 SHA-256，10 个 Go 测试程序和 6 个公开市场探针通过。隔离及生产网关的只读持仓均与独立 OKX GET 比对通过；未认证账户无法查询，浏览器预览验证了「仅查询」标签。发布未启用 OKX 执行 Worker，也未提交任何交易所订单。
 
 - 2026-12-11，OKX 实盘持仓预检：对 OKX 全球站使用 `GET /api/v5/account/config` 及 `GET /api/v5/account/positions?instType=SWAP` 验证生产鉴权。只查询，不提交订单或修改账户设置。新增位置签名、合约数量换算、快照过期标记与管理端鉴权回归。用合成凭证验证 systemd 加密交付，确认带 ACL 的运行时凭证显示为 root:root、0440，且服务用户可读。

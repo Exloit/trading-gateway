@@ -1,4 +1,4 @@
-// Package okxpositions reads production OKX positions for display only.
+// Package okxpositions reads OKX positions and trading wallet balances for display only.
 package okxpositions
 
 import (
@@ -31,6 +31,7 @@ const (
 	origin          = "https://www.okx.com"
 	positionsPath   = "/api/v5/account/positions?instType=SWAP"
 	instrumentsPath = "/api/v5/public/instruments?instType=SWAP"
+	balancePath     = "/api/v5/account/balance"
 	credentialLimit = 4 << 10
 	responseLimit   = 4 << 20
 	requestTimeout  = 8 * time.Second
@@ -105,8 +106,22 @@ func NewFromFile(path string) (*Client, error) {
 		}
 		lines[i] = line
 	}
+	return newClient(string(lines[0]), bytes.Clone(lines[1]), string(lines[2]), false), nil
+}
+
+// NewDemo provides only the fixed read endpoints using OKX Demo credentials.
+// There is no fallback to a production request.
+func NewDemo(key, secret, passphrase string) (*Client, error) {
+	for _, value := range []string{key, secret, passphrase} {
+		if value == "" || len(value) > credentialLimit || strings.TrimSpace(value) != value || strings.IndexFunc(value, unicode.IsControl) >= 0 {
+			return nil, errors.New("invalid OKX Demo credentials")
+		}
+	}
+	return newClient(key, []byte(secret), passphrase, true), nil
+}
+
+func newClient(key string, secret []byte, passphrase string, simulated bool) *Client {
 	// Keep credentials in the signing closure, not printable Client fields.
-	key, secret, passphrase := string(lines[0]), bytes.Clone(lines[1]), string(lines[2])
 	authorize := func(req *http.Request) {
 		timestamp := time.Now().UTC().Format("2006-01-02T15:04:05.000Z")
 		mac := hmac.New(sha256.New, secret)
@@ -115,6 +130,9 @@ func NewFromFile(path string) (*Client, error) {
 		req.Header.Set("OK-ACCESS-SIGN", base64.StdEncoding.EncodeToString(mac.Sum(nil)))
 		req.Header.Set("OK-ACCESS-TIMESTAMP", timestamp)
 		req.Header.Set("OK-ACCESS-PASSPHRASE", passphrase)
+		if simulated {
+			req.Header.Set("x-simulated-trading", "1")
+		}
 	}
 	return &Client{authorize: authorize, http: &http.Client{
 		Timeout: requestTimeout,
@@ -128,7 +146,7 @@ func NewFromFile(path string) (*Client, error) {
 			MaxResponseHeaderBytes: 64 << 10,
 		},
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-	}}, nil
+	}}
 }
 
 // ListPositions returns a complete display snapshot or an error, never partial
@@ -204,14 +222,14 @@ func (c *Client) ListPositions(ctx context.Context) ([]exchange.PositionDetail, 
 }
 
 func (c *Client) get(ctx context.Context, path string) ([]json.RawMessage, error) {
-	if path != positionsPath && path != instrumentsPath {
+	if path != positionsPath && path != instrumentsPath && path != balancePath {
 		return nil, errors.New("unsupported OKX endpoint")
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, origin+path, nil)
 	if err != nil {
 		return nil, errors.New("could not create request")
 	}
-	if path == positionsPath {
+	if path == positionsPath || path == balancePath {
 		c.authorize(req)
 	}
 	resp, err := c.http.Do(req)

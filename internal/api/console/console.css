@@ -148,9 +148,16 @@ td .actions { flex-wrap: nowrap; }
 .align-end { text-align: right; }
 .keep-value { white-space: nowrap; }
 td.keep-value, td.align-end { font-family: var(--mono); }
-.positions-groups { display: grid; gap: 15px; }
+.positions-groups { display: grid; grid-template-columns: minmax(0, 1fr); gap: 15px; }
 .positions-groups .surface-head > div { min-width: 0; }
 .positions-groups .surface-head h2 { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 9px; }
+.positions-section { padding: 12px 17px 15px; border-top: 1px solid var(--line); }
+.positions-section-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; margin-bottom: 10px; }
+.positions-section h3, .positions-section p { margin: 0; }
+.positions-section .table, .positions-section .empty { margin: 0; box-shadow: none; }
+.positions-note { align-self: center; margin: 0; }
+.positions-warning { margin: 0; color: var(--warn); }
+.spot-dust .table { margin-top: 10px; }
 
 form, .actions { display: flex; flex-wrap: wrap; align-items: end; gap: 8px 10px; }
 .toolbar { margin-bottom: 15px; }

@@ -90,14 +90,32 @@ createServer((req, res) => {
       {ID: "primary", Account: "sample-bybit", Market: "usdt_perpetual", quantity_mode: "fixed_base", quantity_value: "0.01",
         symbols: {"BTC/USDT": "BTC/USDT:USDT"}, max_order_notional: "1000", max_position: "0.02", leverage: 3}
     ]}]));
-    case "/console-api/exchange-positions": return send({accounts: list([
-      {exchange: "bybit", account_id: "sample-bybit", environment: "testnet", status: "ready", updated_at_ms: received,
-        positions: [{symbol: "BTC/USDT:USDT", side: "long", quantity: "0.0125", entry_price: "65420.50",
-          mark_price: "65801.20", unrealized_pnl: "4.75875000", leverage: "3", margin_mode: "cross"}]},
-      {exchange: "binance", account_id: "sample-binance", environment: "demo", status: "stale", updated_at_ms: received - 3_600_000, positions: []},
-      {exchange: "okx", account_id: "sample-okx", environment: "live", read_only: true, status: "ready", updated_at_ms: received,
-        positions: [{symbol: "ETH/USDT:USDT", side: "short", quantity: "0.12", entry_price: "3812.9", mark_price: "3781.2", margin_mode: "cross"}]}
-    ]).items});
+    case "/console-api/exchange-positions": return send({
+      accounts: list([
+        {exchange: "bybit", account_id: "sample-bybit", environment: "testnet", status: "ready", updated_at_ms: received,
+          positions: [{symbol: "BTC/USDT:USDT", side: "long", quantity: "0.0125", entry_price: "65420.50",
+            mark_price: "65801.20", unrealized_pnl: "4.75875000", leverage: "3", margin_mode: "cross"}]},
+        {exchange: "binance", account_id: "sample-binance", environment: "demo", status: "stale", updated_at_ms: received - 3_600_000, positions: []},
+        {exchange: "okx", account_id: "sample-okx", environment: "live", read_only: true, status: "ready", updated_at_ms: received,
+          positions: [{symbol: "ETH/USDT:USDT", side: "short", quantity: "0.12", entry_price: "3812.9", mark_price: "3781.2", margin_mode: "cross"}]}
+      ]).items,
+      spot_accounts: list([
+        {exchange: "bybit", account_id: "sample-bybit", environment: "testnet", status: "ready", updated_at_ms: received + 30_000,
+          assets: [{asset: "USDT", total: "750", estimated_value_usdt: "750"},
+            {asset: "BTC", total: "0.015", estimated_value_usdt: "987.018"},
+            {asset: "XRP", total: "0.2", estimated_value_usdt: "0.11"},
+            {asset: "DUST", total: "0.01", estimated_value_usdt: "0.999999999999999999"},
+            {asset: "ATONE", total: "2", estimated_value_usdt: "1"},
+            {asset: "UNPRICED", total: "0.00001"}]},
+        {exchange: "binance", account_id: "sample-binance", environment: "demo", status: "ready", updated_at_ms: received,
+          shared_with_account_id: "sample-binance-spot", assets: []},
+        {exchange: "binance", account_id: "sample-binance-spot", environment: "demo", status: "ready", updated_at_ms: received,
+          assets: [{asset: "BNB", total: "0.25", available: "0", estimated_value_usdt: "152.75"}]},
+        {exchange: "okx", account_id: "sample-okx", environment: "live", read_only: true, status: "stale", updated_at_ms: received - 60_000,
+          assets: [{asset: "OKB", total: "2.75", available: "2.75", estimated_value_usdt: "117.7"}]},
+        {exchange: "okx", account_id: "sample-okx-demo", environment: "testnet", status: "ready", updated_at_ms: received, assets: []}
+      ]).items
+    });
     case "/console-api/signals": {
       const entry = searchParams.get("kind") === "notify" ? notice : trade;
       return send(list(!searchParams.has("before") && matches({...entry, symbol: entry.payload.symbol}) ? [entry] : []));

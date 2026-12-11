@@ -16,7 +16,7 @@ const pagesInfo = {
   overview: ["概览", "查看交易提交开关、待处理任务和近期异常。", "执行监控"],
   strategies: ["策略与路由", "管理 TradingView 告警入口及对应的交易账户、市场和下单规则。", "配置管理"],
   accounts: ["交易账户", "查看账户运行环境、启用状态和关联策略。", "配置管理"],
-  positions: ["交易所持仓", "按账户查看永续合约持仓快照和最近同步时间。", "执行监控"],
+  positions: ["交易所持仓", "按账户查看 USDT 永续持仓、现货资产及各自的同步时间。", "执行监控"],
   signals: ["信号与订单", "追踪 Webhook 收件、下单任务和交易所订单状态。", "执行监控"],
   notifications: ["通知", "查看普通告警通道及其飞书发送结果。", "消息管理"],
   administration: ["管理员与审计", "管理后台登录账号，回看配置变更记录。", "访问管理"]
@@ -217,7 +217,7 @@ async function overview(parent) {
   const [breakdown] = surface("任务明细", "按运行环境和任务状态统计");
   const [shortcuts] = surface("快捷入口");
   const links = node("div", undefined, "quick-links");
-  for (const [page, hint] of [["signals", "检查告警与订单回执"], ["positions", "查看交易所仓位快照"], ["strategies", "管理 Webhook 路由"]]) {
+  for (const [page, hint] of [["signals", "检查告警与订单回执"], ["positions", "查看永续持仓与现货资产"], ["strategies", "管理 Webhook 路由"]]) {
     const link = node("a", undefined, "quick-link");
     link.href = "#" + page;
     const glyph = node("span", undefined, "quick-icon");
@@ -303,37 +303,106 @@ function exchangeName(value) {
 async function positions(parent) {
   const accountGroups = node("div", undefined, "positions-groups");
   const actions = node("div", undefined, "actions toolbar");
-  const refresh = button("刷新持仓列表", load);
+  const refresh = button("刷新持仓与资产", load);
+  const statusLabels = {syncing: "同步中", ready: "已同步", stale: "同步失败", disabled: "已停用", unsupported: "不支持查询"};
+  const directions = {long: "多仓", short: "空仓"};
+  const marginModes = {cross: "全仓", isolated: "逐仓", portfolio: "组合保证金"};
+  const num = title => [title, "align-end keep-value"];
   refresh.prepend(icon("refresh"));
-  actions.append(refresh);
+  actions.append(refresh, node("p", "USDT 估值参考公开现货价格，不代表账户权益或盈亏。", "meta positions-note"));
   parent.append(actions, accountGroups);
   await load();
 
+  function snapshotSection(group, title, snapshot, emptySnapshot, source) {
+    const section = node("section", undefined, "positions-section");
+    const header = node("div", undefined, "positions-section-head");
+    const text = node("div");
+    text.append(node("h3", title));
+    if (snapshot) {
+      const updated = snapshot.updated_at_ms ? "最近一次更新 " + time(snapshot.updated_at_ms) : emptySnapshot;
+      text.append(node("p", source ? source + " · " + updated : updated, "meta"));
+      header.append(text, state(snapshot.status, statusLabels[snapshot.status] ?? "状态未知"));
+    } else {
+      header.append(text);
+    }
+    section.append(header);
+    group.append(section);
+    return section;
+  }
+
+  function renderPerpetual(group, snapshot, name) {
+    const section = snapshotSection(group, "USDT 永续持仓", snapshot, "尚无持仓快照");
+    const empty = !snapshot ? "此账户未配置永续持仓查询" :
+      snapshot.status === "ready" ? "当前无持仓" : "暂时无法确认当前持仓";
+    table(section, ["合约", "方向", num("数量（基础币）"), num("开仓均价"), num("最近标记价"),
+      num("最近未实现盈亏（USDT）"), num("杠杆"), "保证金模式"],
+      (snapshot?.positions ?? []).map(position => [
+        position.symbol, state(position.side, directions[position.side] ?? position.side), position.quantity,
+        position.entry_price || null, position.mark_price || null, position.unrealized_pnl || null,
+        position.leverage ? position.leverage + "×" : null,
+        (marginModes[position.margin_mode] ?? position.margin_mode) || null
+      ]), empty, name + "持仓");
+  }
+
+  function renderSpot(group, snapshot, name, key, open, inventoryUnavailable) {
+    const source = {bybit: "交易钱包（统一账户余额可用作保证金）", binance: "现货钱包", okx: "交易账户余额"}[snapshot?.exchange];
+    const section = snapshotSection(group, "现货资产", snapshot, "尚无现货资产快照", source);
+    if (snapshot?.shared_with_account_id) {
+      section.append(emptyState("与 " + snapshot.shared_with_account_id + " 共用资产，不重复显示"));
+      return;
+    }
+    const main = [], dust = [];
+    for (const asset of snapshot?.assets ?? []) {
+      // Compare the decimal string directly so values near 1 don't round into the wrong bucket.
+      const small = /^0*\.\d*[1-9]\d*$/.test(asset.estimated_value_usdt ?? "");
+      (small ? dust : main).push([asset.asset, asset.total, asset.available ?? null, asset.estimated_value_usdt ?? null]);
+    }
+    const empty = snapshot ? {
+      ready: "当前无现货资产", syncing: "现货资产同步中", disabled: "账户已停用，未查询现货资产",
+      unsupported: "此账户不支持现货资产查询"
+    }[snapshot.status] ?? "暂时无法确认当前现货资产" :
+      inventoryUnavailable ? "暂时无法确认当前现货资产" : "此账户未配置现货资产查询";
+    const columns = ["币种", num("总余额"), num("可用余额"), num("估值（USDT）")];
+    if (main.length || !dust.length) table(section, columns, main, empty, name + "现货资产");
+    if (dust.length) {
+      const details = node("details", undefined, "spot-dust");
+      details.dataset.accountKey = key;
+      details.open = open;
+      details.append(node("summary", "小额资产（" + dust.length + " 项，估值低于 1 USDT）"));
+      table(details, columns, dust, undefined, name + "小额现货资产");
+      section.append(details);
+    }
+  }
+
   async function load() {
-    const {accounts} = await api("/console-api/exchange-positions");
+    const {accounts, spot_accounts: spotAccounts, spot_unavailable: spotUnavailable} = await api("/console-api/exchange-positions");
+    const merged = new Map();
+    const merge = (snapshots, market) => {
+      for (const snapshot of snapshots ?? []) {
+        const key = JSON.stringify([snapshot.exchange, snapshot.account_id, snapshot.environment]);
+        if (!merged.has(key)) merged.set(key, {account: snapshot});
+        merged.get(key)[market] = snapshot;
+      }
+    };
+    merge(accounts, "perpetual");
+    merge(spotAccounts, "spot");
+    const expanded = new Set(Array.from(accountGroups.querySelectorAll(".spot-dust[open]"), details => details.dataset.accountKey));
     const groups = document.createDocumentFragment();
-    if (!accounts?.length) groups.append(emptyState("当前没有配置永续合约账户"));
-    const statusLabels = {syncing: "同步中", ready: "已同步", stale: "同步失败", disabled: "已停用"};
-    const directions = {long: "多仓", short: "空仓"};
-    const marginModes = {cross: "全仓", isolated: "逐仓", portfolio: "组合保证金"};
-    for (const account of accounts ?? []) {
+    if (spotUnavailable) {
+      const warning = node("p", "暂时无法读取现货资产账户列表。", "panel positions-warning");
+      warning.setAttribute("role", "status");
+      groups.append(warning);
+    } else if (!merged.size) {
+      groups.append(emptyState("当前没有配置交易所账户"));
+    }
+    for (const [key, {account, perpetual, spot}] of merged) {
       const name = [exchangeName(account.exchange), account.account_id].join(" · ");
-      const [group, header] = surface(name, account.updated_at_ms
-        ? "最近一次更新 " + time(account.updated_at_ms) : "尚无持仓快照");
+      const [group, header] = surface(name);
       const heading = header.querySelector("h2");
       heading.append(state(account.environment));
-      if (account.read_only) heading.append(badge("仅查询", "quiet"));
-      header.append(state(account.status, statusLabels[account.status] ?? "状态未知"));
-      const empty = account.status === "ready" ? "当前无持仓" : "暂时无法确认当前持仓";
-      const num = title => [title, "align-end keep-value"];
-      table(group, ["合约", "方向", num("数量（基础币）"), num("开仓均价"), num("最近标记价"),
-        num("最近未实现盈亏（USDT）"), num("杠杆"), "保证金模式"],
-        (account.positions ?? []).map(position => [
-          position.symbol, state(position.side, directions[position.side] ?? position.side), position.quantity,
-          position.entry_price || null, position.mark_price || null, position.unrealized_pnl || null,
-          position.leverage ? position.leverage + "×" : null,
-          (marginModes[position.margin_mode] ?? position.margin_mode) || null
-        ]), empty, name + "持仓");
+      if (perpetual?.read_only || spot?.read_only) heading.append(badge("仅查询", "quiet"));
+      renderPerpetual(group, perpetual, name);
+      renderSpot(group, spot, name, key, expanded.has(key), spotUnavailable);
       groups.append(group);
     }
     accountGroups.replaceChildren(groups);
