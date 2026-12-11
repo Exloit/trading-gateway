@@ -16,6 +16,7 @@ import (
 	"reflect"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -269,6 +270,36 @@ func TestListPositionsRequestBounds(t *testing.T) {
 			t.Fatal("oversized response was accepted")
 		}
 	})
+}
+
+type credentialFileInfo struct {
+	os.FileInfo
+	mode os.FileMode
+	stat syscall.Stat_t
+}
+
+func (f credentialFileInfo) Mode() os.FileMode { return f.mode }
+func (f credentialFileInfo) Sys() any          { return &f.stat }
+
+func TestSystemdCredentialAccess(t *testing.T) {
+	const dir = "/run/credentials/fixture.service"
+	const file = dir + "/okx-positions"
+	info := credentialFileInfo{mode: 0o440}
+	if !privateCredentialFile(file, dir, info) {
+		t.Fatal("rejected root-owned systemd credential with a read ACL")
+	}
+	if privateCredentialFile(file, "", info) || privateCredentialFile("/tmp/okx-positions", "/tmp", info) ||
+		privateCredentialFile(dir+"/subdir/okx-positions", dir, info) {
+		t.Fatal("accepted a group-readable file outside the declared runtime credential directory")
+	}
+	info.stat.Uid = 1000
+	if privateCredentialFile(file, dir, info) {
+		t.Fatal("accepted group-readable credentials not owned by root")
+	}
+	info.stat.Uid, info.mode = 0, 0o444
+	if privateCredentialFile(file, dir, info) {
+		t.Fatal("accepted a world-readable runtime credential")
+	}
 }
 
 func TestNewFromFile(t *testing.T) {

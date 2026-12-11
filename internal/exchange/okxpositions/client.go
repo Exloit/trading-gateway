@@ -15,6 +15,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"syscall"
@@ -42,14 +43,30 @@ type Client struct {
 	authorize func(*http.Request)
 }
 
+func privateCredentialFile(path, systemdDir string, info os.FileInfo) bool {
+	if !info.Mode().IsRegular() {
+		return false
+	}
+	if info.Mode().Perm()&0o077 == 0 {
+		return true
+	}
+	// systemd can grant its service user access via an ACL. The ACL mask
+	// appears as group read in stat even when the owning group is root.
+	systemdDir = filepath.Clean(systemdDir)
+	if info.Mode().Perm() != 0o440 || !strings.HasPrefix(systemdDir, "/run/credentials/") ||
+		filepath.Dir(filepath.Clean(path)) != systemdDir {
+		return false
+	}
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	return ok && stat.Uid == 0 && stat.Gid == 0
+}
+
 // NewFromFile loads the API key, secret, and passphrase in that order from a
 // private credential file. It does not make network requests.
 func NewFromFile(path string) (*Client, error) {
-	private := func(info os.FileInfo) bool {
-		return info.Mode().IsRegular() && info.Mode().Perm()&0o077 == 0
-	}
+	systemdDir := os.Getenv("CREDENTIALS_DIRECTORY")
 	before, err := os.Lstat(path)
-	if err != nil || !private(before) {
+	if err != nil || !privateCredentialFile(path, systemdDir, before) {
 		return nil, errors.New("OKX credential file must be a private regular file")
 	}
 	// Refuse a symlink or a file replaced between Lstat and OpenFile. Nonblocking
@@ -60,7 +77,7 @@ func NewFromFile(path string) (*Client, error) {
 	}
 	defer file.Close()
 	info, err := file.Stat()
-	if err != nil || !private(info) || !os.SameFile(before, info) {
+	if err != nil || !privateCredentialFile(path, systemdDir, info) || !os.SameFile(before, info) {
 		return nil, errors.New("OKX credential file must be a private regular file")
 	}
 	if info.Size() > credentialLimit {
@@ -187,6 +204,9 @@ func (c *Client) ListPositions(ctx context.Context) ([]exchange.PositionDetail, 
 }
 
 func (c *Client) get(ctx context.Context, path string) ([]json.RawMessage, error) {
+	if path != positionsPath && path != instrumentsPath {
+		return nil, errors.New("unsupported OKX endpoint")
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, origin+path, nil)
 	if err != nil {
 		return nil, errors.New("could not create request")
@@ -207,6 +227,9 @@ func (c *Client) get(ctx context.Context, path string) ([]json.RawMessage, error
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, responseLimit+1))
 	if err != nil || len(body) > responseLimit {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
 		return nil, errors.New("could not read bounded response")
 	}
 	fields, ok := decodeObject(body)
