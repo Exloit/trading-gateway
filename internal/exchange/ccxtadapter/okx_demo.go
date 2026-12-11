@@ -8,6 +8,12 @@ import (
 	"trading-gateway/internal/exchange"
 )
 
+type okxSignedHeaders struct{ *ccxt.Okx }
+
+func (o *okxSignedHeaders) Sign(path string, args ...any) map[string]any {
+	return normalizeSignedHeaders(o.Okx.Sign(path, args...))
+}
+
 // Keep account amounts as decimal strings and fail closed on malformed or
 // ambiguous account data rather than treating it as an empty account.
 func okxDemoRows(result ccxt.EndpointResult[map[string]any]) ([]any, error) {

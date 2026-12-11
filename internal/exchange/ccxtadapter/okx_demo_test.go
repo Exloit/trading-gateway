@@ -1,10 +1,14 @@
 package ccxtadapter
 
 import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/base64"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	ccxt "github.com/ccxt/ccxt/go/v4"
 	"github.com/shopspring/decimal"
@@ -30,7 +34,12 @@ func TestOKXDemoSignedAccountRequests(t *testing.T) {
 	}
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != "GET" || r.Header.Get("x-simulated-trading") != "1" || r.Header.Get("OK-ACCESS-SIGN") == "" ||
+		timestamp := r.Header.Get("OK-ACCESS-TIMESTAMP")
+		_, timestampErr := time.Parse(time.RFC3339Nano, timestamp)
+		mac := hmac.New(sha256.New, []byte(credentials.Secret))
+		_, _ = io.WriteString(mac, timestamp+r.Method+r.URL.RequestURI())
+		if r.Method != "GET" || r.Header.Get("x-simulated-trading") != "1" || timestampErr != nil ||
+			r.Header.Get("OK-ACCESS-SIGN") != base64.StdEncoding.EncodeToString(mac.Sum(nil)) ||
 			r.Header.Get("OK-ACCESS-KEY") != credentials.Key || r.Header.Get("OK-ACCESS-PASSPHRASE") != credentials.Passphrase {
 			t.Error("request missing Demo authentication")
 			w.WriteHeader(http.StatusBadRequest)

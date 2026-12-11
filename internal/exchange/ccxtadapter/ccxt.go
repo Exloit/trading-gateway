@@ -110,7 +110,11 @@ func New(venue string, perpetual bool, environment string, creds Credentials) (*
 		}
 		client = bybit
 	case "okx":
-		client = ccxt.NewOkx(config)
+		okx := ccxt.NewOkx(config)
+		if authenticated {
+			okx.DerivedExchange = &okxSignedHeaders{Okx: okx}
+		}
+		client = okx
 	default:
 		return nil, errors.New("unsupported exchange")
 	}
