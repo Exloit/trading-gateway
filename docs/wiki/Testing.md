@@ -8,3 +8,9 @@
 4. 永续开仓用例结束后核对平仓和挂单状态。结束测试时将服务恢复到预期的暂停状态。
 
 暂停时可测告警鉴权、落库、去重及飞书通知。要验收交易所成交，需要使用测试账户并恢复执行。公网送达需要另行通过 TradingView 实际触发并检查其告警日志。 [验收历史](https://github.com/Exloit/trading-gateway/blob/main/TEST_REPORT.md)
+
+## 管理台本地预览
+
+在仓库根目录运行 `node scripts/console-preview.mjs`，打开 `http://127.0.0.1:4173/`。预览读取当前工作区的前端和内置模拟数据。它不启动 Go 网关、不读取数据库、不连接交易所，也不会保存配置或下单。可用 `--paused`、`--empty`、`--login` 或 `--local` 查看其他界面状态；请勿输入真实凭证。
+
+若测试环境已安装 Playwright（`require('playwright')` 可解析）和 Chromium，停止手动预览后运行 `node scripts/console-preview-smoke.cjs`。脚本自行启动并关闭预览，检查桌面与手机导航、任务数字、信号筛选和补单确认框等交互。此检查不代替真实网关的认证、构建和部署验收。

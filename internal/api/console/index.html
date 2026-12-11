@@ -7,16 +7,88 @@
   <link rel="stylesheet" href="/console.css">
   <script src="/console.js" defer></script>
 </head>
-<body>
-  <header><strong>交易网关</strong><nav aria-label="管理台" hidden>
-    <a href="#overview">概览</a><a href="#strategies">策略与路由</a><a href="#accounts">交易账户</a>
-    <a href="#positions">交易所持仓</a><a href="#signals">信号与订单</a><a href="#notifications">通知</a>
-    <a href="#administration" id="administration-link" hidden>管理员与审计</a>
-  </nav><button id="logout" type="button" class="primary" hidden>退出登录</button></header>
-  <main>
-    <h1 id="heading">概览</h1>
-    <p id="feedback" role="status"></p>
-    <section id="content"></section>
-  </main>
+<body data-view="boot">
+  <svg class="icon-library" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="i-brand" viewBox="0 0 24 24"><path d="M2.5 12h4l3-7 4.5 14 3-7h4.5"/></symbol>
+    <symbol id="i-overview" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.4"/><rect x="14" y="3" width="7" height="7" rx="1.4"/><rect x="3" y="14" width="7" height="7" rx="1.4"/><rect x="14" y="14" width="7" height="7" rx="1.4"/></symbol>
+    <symbol id="i-signals" viewBox="0 0 24 24"><path d="M3 8h14m-4-4 4 4-4 4m8 4H7m4-4-4 4 4 4"/></symbol>
+    <symbol id="i-positions" viewBox="0 0 24 24"><path d="M3 20h18M6 16v-4m6 4V7m6 9V4"/></symbol>
+    <symbol id="i-strategies" viewBox="0 0 24 24"><circle cx="6" cy="5" r="2"/><circle cx="6" cy="19" r="2"/><circle cx="18" cy="5" r="2"/><path d="M6 7v10m12-10v1a6 6 0 0 1-6 6H6"/></symbol>
+    <symbol id="i-accounts" viewBox="0 0 24 24"><path d="M20 9V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2m0 0a2 2 0 0 0 2 2h13a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6m17 6h-5a2 2 0 0 0 0 4h5"/></symbol>
+    <symbol id="i-notifications" viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 8-3 8-3 10h18c0-2-3-2-3-10m-8 13h4"/></symbol>
+    <symbol id="i-administration" viewBox="0 0 24 24"><path d="M12 22s7-3 7-10V5l-7-3-7 3v7c0 7 7 10 7 10Z"/><path d="m9 12 2 2 4-4"/></symbol>
+    <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol>
+    <symbol id="i-logout" viewBox="0 0 24 24"><path d="M10 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5m4-4 4-4-4-4m-5 4h9"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 6M20 4v7h-7"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M4 12h15m-6-6 6 6-6 6"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 7v5l3 2"/></symbol>
+    <symbol id="i-queue" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 9h8m-8 6h5"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 8v4m0 4h.01"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><path d="M9 5v14M15 5v14"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4 10-10"/></symbol>
+    <symbol id="i-minus" viewBox="0 0 24 24"><path d="M6 12h12"/></symbol>
+  </svg>
+  <a class="skip-link" href="#content">跳转到主要内容</a>
+  <div class="shell">
+    <aside class="sidebar" aria-label="工作台侧栏">
+      <div class="sidebar-head">
+        <div class="brand">
+          <span class="brand-mark"><svg class="icon" aria-hidden="true"><use href="#i-brand"/></svg></span>
+          <div><strong>交易网关</strong><span>执行工作台</span></div>
+        </div>
+        <button id="nav-toggle" type="button" class="nav-toggle" aria-label="展开或收起导航" aria-controls="console-nav" aria-expanded="false" hidden>
+          <svg class="icon" aria-hidden="true"><use href="#i-menu"/></svg>
+        </button>
+      </div>
+      <div class="login-intro">
+        <p class="eyebrow">交易执行工作台</p>
+        <p class="login-tagline">从告警收件，<br>到订单确认。</p>
+        <p>在同一处查看信号、交易所持仓和执行结果。</p>
+        <div class="login-flow" aria-label="执行流程">
+          <span>Webhook</span><svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg>
+          <span>执行任务</span><svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg><span>订单回执</span>
+        </div>
+      </div>
+      <nav id="console-nav" class="sidebar-nav" aria-label="管理台" hidden>
+        <div class="nav-group">
+          <p>监控</p>
+          <a href="#overview"><svg class="icon" aria-hidden="true"><use href="#i-overview"/></svg>概览</a>
+          <a href="#signals"><svg class="icon" aria-hidden="true"><use href="#i-signals"/></svg>信号与订单</a>
+          <a href="#positions"><svg class="icon" aria-hidden="true"><use href="#i-positions"/></svg>交易所持仓</a>
+        </div>
+        <div class="nav-group">
+          <p>管理</p>
+          <a href="#strategies"><svg class="icon" aria-hidden="true"><use href="#i-strategies"/></svg>策略与路由</a>
+          <a href="#accounts"><svg class="icon" aria-hidden="true"><use href="#i-accounts"/></svg>交易账户</a>
+          <a href="#notifications"><svg class="icon" aria-hidden="true"><use href="#i-notifications"/></svg>通知</a>
+          <a href="#administration" id="administration-link" hidden><svg class="icon" aria-hidden="true"><use href="#i-administration"/></svg>管理员与审计</a>
+        </div>
+      </nav>
+      <div class="sidebar-foot" aria-hidden="true" hidden>
+        <svg class="icon" aria-hidden="true"><use href="#i-administration"/></svg>
+        <div>交易执行管理台<span>Webhook 运维</span></div>
+      </div>
+    </aside>
+    <div class="workspace">
+      <div class="topbar" hidden>
+        <div class="breadcrumb"><span>工作台</span><span aria-hidden="true">/</span><span id="breadcrumb-page"></span></div>
+        <div class="session-tools">
+          <span id="access-mode" class="access-mode"></span>
+          <button id="logout" type="button" hidden><svg class="icon" aria-hidden="true"><use href="#i-logout"/></svg>退出登录</button>
+        </div>
+      </div>
+      <main>
+        <div class="page-head">
+          <div>
+            <p id="page-kicker" class="eyebrow">执行工作台</p>
+            <h1 id="heading" tabindex="-1">交易网关</h1>
+            <p id="description" class="page-description"></p>
+          </div>
+        </div>
+        <p id="feedback" role="status"></p>
+        <section id="content" tabindex="-1" aria-labelledby="heading"></section>
+      </main>
+    </div>
+  </div>
 </body>
 </html>

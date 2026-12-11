@@ -6,9 +6,21 @@ let session = null;
 let requiresLogin = false;
 let orderRecovery = false;
 const nav = document.querySelector("nav");
+const sidebar = document.querySelector(".sidebar");
+const navToggle = document.querySelector("#nav-toggle");
+const topbar = document.querySelector(".topbar");
 const logout = document.querySelector("#logout");
-const titles = {overview: "概览", strategies: "策略与路由", accounts: "交易账户", positions: "交易所持仓",
-  signals: "信号与订单", notifications: "通知", administration: "管理员与审计"};
+const heading = document.querySelector("#heading");
+const isPreview = document.body.hasAttribute("data-preview");
+const pagesInfo = {
+  overview: ["概览", "查看交易提交开关、待处理任务和近期异常。", "执行监控"],
+  strategies: ["策略与路由", "管理 TradingView 告警入口及对应的交易账户、市场和下单规则。", "配置管理"],
+  accounts: ["交易账户", "查看账户运行环境、启用状态和关联策略。", "配置管理"],
+  positions: ["交易所持仓", "按账户查看永续合约持仓快照和最近同步时间。", "执行监控"],
+  signals: ["信号与订单", "追踪 Webhook 收件、下单任务和交易所订单状态。", "执行监控"],
+  notifications: ["通知", "查看普通告警通道及其飞书发送结果。", "消息管理"],
+  administration: ["管理员与审计", "管理后台登录账号，回看配置变更记录。", "访问管理"]
+};
 const labels = {
   live: "实盘", demo: "模拟盘", testnet: "测试网", simulation: "本地模拟", unknown: "未识别",
   spot: "现货", usdt_perpetual: "USDT 永续", pending: "待处理", processing: "处理中",
@@ -17,12 +29,59 @@ const labels = {
   partially_filled: "部分成交", filled: "已成交", cancelled: "已撤单", canceled: "已撤单",
   sent: "飞书已确认", open: "挂单中"
 };
+const tones = {
+  live: "warn", demo: "info", testnet: "info", simulation: "quiet",
+  pending: "quiet", processing: "info", reconciling: "warn", completed: "good", expired: "warn",
+  failed: "bad", rejected: "bad", submitting: "info", submitted: "info", partially_filled: "info",
+  filled: "good", sent: "good", open: "info", ready: "good", stale: "bad", syncing: "info", disabled: "quiet"
+};
+const toneIcons = {good: "check", info: "clock", warn: "alert", bad: "alert", quiet: "minus"};
+const environmentIcons = {live: "alert", demo: "accounts", testnet: "accounts", simulation: "accounts"};
 
 function node(tag, text, className) {
   const element = document.createElement(tag);
   if (text !== undefined) element.textContent = text;
   if (className) element.className = className;
   return element;
+}
+
+function icon(name, extraClass = "") {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("class", extraClass ? "icon " + extraClass : "icon");
+  svg.setAttribute("aria-hidden", "true");
+  const use = document.createElementNS(ns, "use");
+  use.setAttribute("href", "#i-" + name);
+  svg.append(use);
+  return svg;
+}
+
+function badge(text, tone = "quiet", glyph = toneIcons[tone]) {
+  const element = node("span", text, "badge " + tone);
+  element.prepend(icon(glyph));
+  return element;
+}
+
+function state(value, text = label(value)) {
+  const glyph = Object.hasOwn(environmentIcons, value) ? environmentIcons[value] : undefined;
+  return text ? badge(text, Object.hasOwn(tones, value) ? tones[value] : "quiet", glyph) : "—";
+}
+
+function nameCell(name, detail) {
+  const cell = node("span", name);
+  if (detail) cell.append(node("span", detail, "cell-meta"));
+  return cell;
+}
+
+function surface(title, description) {
+  const section = node("section", undefined, "surface");
+  const header = node("div", undefined, "surface-head");
+  const text = node("div");
+  text.append(node("h2", title));
+  if (description) text.append(node("p", description));
+  header.append(text);
+  section.append(header);
+  return [section, header];
 }
 
 function message(text = "", error = false) {
@@ -80,34 +139,47 @@ function button(title, action, primary = false) {
   return element;
 }
 
-function table(parent, headings, records, empty = "暂无记录") {
+function emptyState(text) {
+  const element = node("div", undefined, "panel empty");
+  const glyph = node("span", undefined, "empty-icon quiet");
+  glyph.append(icon("queue"));
+  element.append(glyph, node("span", text));
+  return element;
+}
+
+function table(parent, headings, records, empty = "暂无记录", name = heading.textContent) {
   if (!records.length) {
-    parent.append(node("p", empty, "panel"));
+    parent.append(emptyState(empty));
     return;
   }
   const container = node("div", undefined, "table");
+  container.tabIndex = 0;
+  container.setAttribute("role", "region");
+  container.setAttribute("aria-label", name + "表格");
   const element = node("table");
   const header = element.createTHead().insertRow();
-  for (const column of headings) {
-    const cell = node("th", column);
+  const columns = headings.map(column => typeof column === "string" ? [column, ""] : column);
+  for (const [title, className] of columns) {
+    const cell = node("th", title, className);
     cell.scope = "col";
     header.append(cell);
   }
   const body = element.createTBody();
   for (const record of records) {
     const row = body.insertRow();
-    for (const value of record) {
+    record.forEach((value, index) => {
       const cell = row.insertCell();
+      cell.className = columns[index][1];
       if (value instanceof Node) cell.append(value);
       else cell.textContent = value ?? "—";
-    }
+    });
   }
   container.append(element);
   parent.append(container);
 }
 
 function field(form, title, input) {
-  const wrap = node("label", title);
+  const wrap = node("label", title, input.type === "checkbox" ? "check-field" : "");
   wrap.append(input);
   form.append(wrap);
   return input;
@@ -127,15 +199,74 @@ function select(items, value) {
   return element;
 }
 
-const label = value => labels[value] ?? value;
+const label = value => Object.hasOwn(labels, value) ? labels[value] : value;
 const time = value => value ? new Date(value).toLocaleString() : "—";
+const countFormat = new Intl.NumberFormat("zh-CN");
 
 async function overview(parent) {
-  const result = await api("/console-api/overview");
-  parent.append(node("p", result.paused ? "网关正常 · 交易提交已暂停" : "网关正常 · 交易提交未暂停", "panel"));
-  parent.append(node("h2", "待处理任务与最近 24 小时失败"));
-  table(parent, ["环境", "状态", "任务数"], Object.entries(result.tasks).flatMap(([environment, statuses]) =>
-    Object.entries(statuses).map(([status, count]) => [label(environment), label(status), count])), "当前没有待处理任务或近期失败");
+  const banner = node("section", undefined, "overview-banner");
+  const summary = node("div");
+  const actions = node("div", undefined, "banner-actions");
+  const updated = node("p", undefined, "banner-updated");
+  const refresh = button("刷新概览", load);
+  refresh.prepend(icon("refresh"));
+  actions.append(refresh, updated);
+  banner.append(summary, actions);
+  const metrics = node("div", undefined, "metrics");
+  const grid = node("div", undefined, "overview-grid");
+  const [breakdown] = surface("任务明细", "按运行环境和任务状态统计");
+  const [shortcuts] = surface("快捷入口");
+  const links = node("div", undefined, "quick-links");
+  for (const [page, hint] of [["signals", "检查告警与订单回执"], ["positions", "查看交易所仓位快照"], ["strategies", "管理 Webhook 路由"]]) {
+    const link = node("a", undefined, "quick-link");
+    link.href = "#" + page;
+    const glyph = node("span", undefined, "quick-icon");
+    glyph.append(icon(page));
+    const text = node("span", undefined, "quick-text");
+    text.append(node("strong", pagesInfo[page][0]), node("small", hint));
+    link.append(glyph, text, icon("arrow", "quick-arrow"));
+    links.append(link);
+  }
+  shortcuts.append(links);
+  grid.append(breakdown, shortcuts);
+  await load();
+  parent.append(banner, metrics, grid);
+
+  async function load() {
+    const result = await api("/console-api/overview");
+    if (!parent.isConnected) return;
+    const reachable = result.status === "ok";
+    summary.replaceChildren(
+      badge(reachable ? "网关响应正常" : "网关状态未知", reachable ? "good" : "quiet"),
+      node("h2", result.paused ? "交易提交已暂停" : "交易提交未暂停"),
+      node("p", result.paused ? "仍接收告警并同步已有订单；暂停不会自动撤单或平仓。" : "实际下单仍受账户、策略和风控规则约束。", "banner-note")
+    );
+    banner.classList.toggle("paused", result.paused);
+    updated.textContent = "更新于 " + new Date().toLocaleTimeString("zh-CN", {hour12: false});
+    const rows = Object.entries(result.tasks).flatMap(([environment, statuses]) =>
+      Object.entries(statuses).map(([status, count]) => ({environment, status, count})));
+    const cards = [
+      ["待处理", ["pending"], "当前 · 等待执行进程领取", "quiet", "queue"],
+      ["处理中", ["processing"], "当前 · 正在执行的任务", "info", "clock"],
+      ["订单核对中", ["reconciling"], "当前 · 等待确认订单状态", "warn", "refresh"],
+      ["任务异常", ["failed", "rejected", "expired"], "近 24 小时收件 · 失败、拒绝或过期", "bad", "alert"]
+    ];
+    metrics.replaceChildren(...cards.map(([title, statuses, note, tone, glyph]) => {
+      const total = rows.reduce((sum, row) => sum + (statuses.includes(row.status) ? row.count : 0), 0);
+      const card = node("div", undefined, "metric");
+      const titleRow = node("div", undefined, "metric-label");
+      const mark = node("span", undefined, "metric-icon " + (total ? tone : "quiet"));
+      mark.append(icon(glyph));
+      titleRow.append(mark, node("span", title));
+      card.append(titleRow, node("strong", countFormat.format(total), "metric-number"), node("span", note, "metric-note"));
+      return card;
+    }));
+    while (breakdown.lastElementChild !== breakdown.firstElementChild) breakdown.lastElementChild.remove();
+    table(breakdown, ["运行环境", "任务状态", ["任务数", "align-end"]],
+      rows.map(row => [state(row.environment), state(row.status), countFormat.format(row.count)]),
+      "当前没有待处理任务或近期异常", "任务明细");
+    message();
+  }
 }
 
 async function accountsList() {
@@ -158,44 +289,49 @@ async function accounts(parent) {
         await render();
         message(account.enabled ? "交易账户已停用" : "交易账户已启用");
       });
-    return [account.name + " (" + account.id + ")", account.exchange, label(account.environment),
-      account.enabled ? "启用" : "停用", linked.map(route => route.id).join("、") || "—", control];
-  }));
+    return [nameCell(account.name, account.id === account.name ? "" : account.id),
+      exchangeName(account.exchange), state(account.environment),
+      account.enabled ? badge("启用", "good") : badge("停用"), linked.map(route => route.id).join("、") || "—", control];
+  }), "尚未配置交易账户");
+}
+
+function exchangeName(value) {
+  const names = {bybit: "Bybit", binance: "Binance", okx: "OKX", local: "本地"};
+  return Object.hasOwn(names, value) ? names[value] : value;
 }
 
 async function positions(parent) {
-  const accountGroups = node("div");
-  const actions = node("div", undefined, "actions");
-  actions.append(button("刷新持仓列表", load));
+  const accountGroups = node("div", undefined, "positions-groups");
+  const actions = node("div", undefined, "actions toolbar");
+  const refresh = button("刷新持仓列表", load);
+  refresh.prepend(icon("refresh"));
+  actions.append(refresh);
   parent.append(actions, accountGroups);
   await load();
 
   async function load() {
     const {accounts} = await api("/console-api/exchange-positions");
     const groups = document.createDocumentFragment();
-    if (!accounts?.length) {
-      groups.append(node("p", "当前没有配置永续合约账户", "panel"));
-    }
+    if (!accounts?.length) groups.append(emptyState("当前没有配置永续合约账户"));
     const statusLabels = {syncing: "同步中", ready: "已同步", stale: "同步失败", disabled: "已停用"};
-    const exchanges = {bybit: "Bybit", binance: "Binance"};
     const directions = {long: "多仓", short: "空仓"};
     const marginModes = {cross: "全仓", isolated: "逐仓", portfolio: "组合保证金"};
     for (const account of accounts ?? []) {
-      const group = node("section");
-      const exchange = exchanges[account.exchange] ?? account.exchange;
-      const status = statusLabels[account.status] ?? "状态未知";
-      group.append(node("h2", [exchange, account.account_id, label(account.environment)].join(" · ")));
-      group.append(node("p", account.updated_at_ms
-        ? status + " · 最近一次更新 " + time(account.updated_at_ms)
-        : status + " · 尚无持仓快照"));
+      const name = [exchangeName(account.exchange), account.account_id].join(" · ");
+      const [group, header] = surface(name, account.updated_at_ms
+        ? "最近一次更新 " + time(account.updated_at_ms) : "尚无持仓快照");
+      header.querySelector("h2").append(state(account.environment));
+      header.append(state(account.status, statusLabels[account.status] ?? "状态未知"));
       const empty = account.status === "ready" ? "当前无持仓" : "暂时无法确认当前持仓";
-      table(group, ["合约", "方向", "数量（基础币）", "开仓均价", "最近标记价", "最近未实现盈亏（USDT）", "杠杆", "保证金模式"],
+      const num = title => [title, "align-end keep-value"];
+      table(group, ["合约", "方向", num("数量（基础币）"), num("开仓均价"), num("最近标记价"),
+        num("最近未实现盈亏（USDT）"), num("杠杆"), "保证金模式"],
         (account.positions ?? []).map(position => [
-          position.symbol, directions[position.side] ?? position.side, position.quantity,
+          position.symbol, state(position.side, directions[position.side] ?? position.side), position.quantity,
           position.entry_price || null, position.mark_price || null, position.unrealized_pnl || null,
           position.leverage ? position.leverage + "×" : null,
           (marginModes[position.margin_mode] ?? position.margin_mode) || null
-        ]), empty);
+        ]), empty, name + "持仓");
       groups.append(group);
     }
     accountGroups.replaceChildren(groups);
@@ -212,6 +348,7 @@ function baseURL(parent) {
   value.placeholder = "https://你的网关域名";
   value.onchange = () => sessionStorage.setItem("webhook-origin", value.value);
   field(form, "公网 Webhook 域名", value);
+  form.append(node("p", "用于生成可复制的入口地址，不会修改网关配置。", "meta"));
   parent.append(form);
   return () => {
     let url;
@@ -232,7 +369,7 @@ async function strategies(parent) {
   const [routes, items] = await Promise.all([all("/api/v1/strategies"), accountsList()]);
   const origin = baseURL(parent);
   const editor = node("div");
-  const actions = node("div", undefined, "actions");
+  const actions = node("div", undefined, "actions toolbar");
   actions.append(button("新建策略", () => editStrategy(editor, items), true),
     button("复制 TradingView 告警消息", () => copy("{{strategy.order.alert_message}}")));
   parent.append(actions, editor, node("h2", "策略列表"));
@@ -242,12 +379,13 @@ async function strategies(parent) {
     controls.append(button("复制 Webhook URL", () => copy(origin() + webhookPath(route.id))),
       button("编辑", () => editStrategy(editor, items, route)));
     const hasInactiveAccount = route.bindings.some(binding => inactiveAccounts.has(binding.Account));
-    let status = route.enabled ? "启用" : "停用";
-    if (hasInactiveAccount) status += " · 关联账户已停用";
+    const status = node("div");
+    status.append(route.enabled ? badge("启用", "good") : badge("停用"));
+    if (hasInactiveAccount) status.append(node("span", "关联账户已停用", "cell-meta"));
     return [route.id, route.bindings.map(binding => binding.Account).join("、"),
       route.bindings.map(binding => label(binding.Market)).join("、"), status, controls];
-  }));
-  parent.append(node("p", "新策略需要在 HTTPS 入口放行对应路径，才能接收公网 TradingView 告警。"));
+  }), "尚未创建策略");
+  parent.append(node("p", "新策略需要在 HTTPS 入口放行对应路径，才能接收公网 TradingView 告警。", "meta"));
 }
 
 function editStrategy(parent, accounts, route) {
@@ -257,7 +395,8 @@ function editStrategy(parent, accounts, route) {
     return;
   }
   const previous = route?.bindings[0];
-  const form = node("form", undefined, "panel");
+  const form = node("form", undefined, "panel editor-form");
+  form.append(node("h2", route ? "编辑策略 · " + route.id : "新建策略", "form-title"));
   const id = field(form, "策略 ID", input("text", route?.id || ""));
   id.required = true;
   id.pattern = "[A-Za-z0-9_.\\-]{1,128}";
@@ -267,7 +406,7 @@ function editStrategy(parent, accounts, route) {
   if (previous && !options.some(([key]) => key === previous.Account)) options.push([previous.Account, previous.Account]);
   const account = field(form, "交易账户", select([["", "选择账户"], ...options], previous?.Account || defaultAccount?.id || ""));
   account.required = true;
-  const accountHint = node("p");
+  const accountHint = node("p", undefined, "form-note");
   accountHint.setAttribute("role", "status");
   form.append(accountHint);
   const market = field(form, "市场", select([["usdt_perpetual", "USDT 永续"], ["spot", "现货"]], previous?.Market));
@@ -279,6 +418,7 @@ function editStrategy(parent, accounts, route) {
   const automatic = field(form, "自动识别 Bybit 交易对", input("checkbox"));
   automatic.checked = previous?.auto_bybit_symbol ?? true;
   const mappings = field(form, "交易对映射（每行一个，信号=交易所）", node("textarea"));
+  mappings.parentElement.classList.add("wide-field");
   mappings.value = Object.entries(previous?.symbols || {}).map(([source, target]) => source + "=" + target).join("\n");
   const budget = field(form, "仅使用保证金预算", input("checkbox"));
   budget.checked = previous?.margin_budget_only ?? true;
@@ -296,13 +436,19 @@ function editStrategy(parent, accounts, route) {
   secret.required = !route;
   secret.autocomplete = "new-password";
   if (!route) secret.value = Array.from(crypto.getRandomValues(new Uint8Array(24)), byte => byte.toString(16).padStart(2, "0")).join("");
-  form.append(button("复制 Secret", () => {
+  const controls = node("div", undefined, "actions form-actions");
+  const trigger = document.activeElement;
+  controls.append(button("复制 Secret", () => {
     if (!secret.value) throw new Error("请输入新 Secret");
     return copy(secret.value);
+  }), button("取消编辑", () => {
+    parent.replaceChildren();
+    trigger?.focus();
   }));
   const submit = node("button", "保存策略", "primary");
   submit.type = "submit";
-  form.append(submit);
+  controls.append(submit);
+  form.append(controls);
   function refreshFields() {
     const selected = accounts.find(item => item.id === account.value);
     accountHint.textContent = selected && !selected.enabled ? "账户已停用，可保存停用的策略。" : "";
@@ -375,6 +521,7 @@ function editStrategy(parent, accounts, route) {
     finally { submit.disabled = false; }
   };
   parent.append(form);
+  (route ? account : id).focus();
 }
 
 function recoveryButton(candidate, parent) {
@@ -383,7 +530,7 @@ function recoveryButton(candidate, parent) {
   if (capped) sizing = "开仓按 " + candidate.open_budget_cap + "% 可用保证金（原信号 " + candidate.quantity_percent + "%）";
   else if (!candidate.quantity_percent && candidate.open_budget_cap) sizing += "，开仓最多 " + candidate.open_budget_cap + "%";
   const details = [candidate.strategy, candidate.account, candidate.symbol, candidate.action, sizing].join(" · ");
-  return button("补下单", () => {
+  const trigger = button("补下单", () => {
     const dialog = node("dialog", undefined, "recovery-dialog");
     dialog.setAttribute("aria-labelledby", "recovery-title");
     const heading = node("h2", "确认补下单");
@@ -406,10 +553,12 @@ function recoveryButton(candidate, parent) {
     refreshPrice();
     const error = node("p");
     error.setAttribute("role", "alert");
-    const submit = node("button", "确认补下单", "primary");
+    const submit = node("button", "确认补下单", "danger");
     submit.type = "submit";
     const cancel = button("取消", () => dialog.close());
-    form.append(error, cancel, submit);
+    const controls = node("div", undefined, "actions");
+    controls.append(cancel, submit);
+    form.append(error, controls);
     form.onsubmit = async event => {
       event.preventDefault();
       if (submit.disabled) return;
@@ -429,10 +578,12 @@ function recoveryButton(candidate, parent) {
     };
     dialog.addEventListener("cancel", event => { if (submit.disabled) event.preventDefault(); });
     dialog.addEventListener("close", () => dialog.remove(), {once: true});
-    dialog.append(heading, node("p", details), node("p", "数量沿用原信号及当前策略规则，由网关在提交时计算。"), form);
+    dialog.append(heading, node("p", details), node("p", "数量沿用原信号及当前策略规则，由网关在提交时计算。", "meta"), form);
     parent.append(dialog);
     dialog.showModal();
-  }, true);
+  });
+  trigger.classList.add("danger");
+  return trigger;
 }
 
 async function signals(parent, notify) {
@@ -443,7 +594,7 @@ async function signals(parent, notify) {
       channel, button("复制入口 URL", () => copy(origin() + webhookPath(channel, true)))
     ]), "当前没有配置通知通道");
   }
-  const form = node("form", undefined, "panel");
+  const form = node("form", undefined, "panel filter-bar");
   const strategy = field(form, notify ? "通道 ID" : "策略 ID", input());
   const symbol = field(form, "交易对", input());
   const since = field(form, "开始时间", input("datetime-local"));
@@ -467,27 +618,30 @@ async function signals(parent, notify) {
     results.replaceChildren();
     detail.replaceChildren();
     if (notify) {
-      table(results, ["收到时间", "通道", "交易对", "标题", "信号 ID", "操作"],
+      table(results, [["收到时间", "keep-value"], "通道", "交易对", "标题", "信号 ID", "操作"],
         accepted.map(item => [time(item.received_at_ms), item.strategy_id.slice(7), item.payload.symbol,
-          item.payload.title, item.signal_id, button("查看详情", () => trace(detail, item.id))]));
+          item.payload.title, item.signal_id, button("查看详情", () => trace(detail, item.id))]), "没有符合条件的通知记录");
     } else {
       const normal = accepted.map(item => ({at: item.received_at_ms, cells: [
         time(item.received_at_ms), item.strategy_id, item.payload.symbol, item.payload.action, item.signal_id,
-        "已接收", button("查看详情", () => trace(detail, item.id))
+        badge("已接收", "info"), button("查看详情", () => trace(detail, item.id))
       ]}));
       const failed = rejected.map(item => {
         const actions = node("div", undefined, "actions");
         actions.append(button("查看详情", () => rejectedTrace(detail, item)));
         if (item.recovery) actions.append(recoveryButton(item.recovery, parent));
         return {at: item.received_at_ms, cells: [
-          time(item.received_at_ms), item.strategy_id, item.symbol, item.action, item.signal_id, "入队前失败", actions
+          time(item.received_at_ms), item.strategy_id, item.symbol, item.action, item.signal_id, badge("入队前失败", "bad"), actions
         ]};
       });
-      const rows = normal.concat(failed).sort((a,b) => b.at-a.at);
-      table(results, ["收到时间", "策略", "交易对", "动作", "信号 ID", "收件状态", "操作"], rows.map(row => row.cells));
+      const rows = normal.concat(failed).sort((a, b) => b.at - a.at);
+      table(results, [["收到时间", "keep-value"], "策略", "交易对", "动作", "信号 ID", "收件状态", "操作"],
+        rows.map(row => row.cells), "没有符合条件的信号记录");
     }
-    if (page.items.length === 50) results.append(button("更早记录", () => load(page.items.at(-1).id)));
-    if (before) results.append(button("回到最新", () => load()));
+    const pagination = node("div", undefined, "actions toolbar");
+    if (page.items.length === 50) pagination.append(button("更早记录", () => load(page.items.at(-1).id)));
+    if (before) pagination.append(button("回到最新", () => load()));
+    if (pagination.childElementCount) results.append(pagination);
   }
   function apply() {
     query = new URLSearchParams({kind: notify ? "notify" : "trade"});
@@ -506,17 +660,30 @@ async function signals(parent, notify) {
 }
 
 function showOriginalPayload(panel, payload) {
-  panel.append(node("h3", "TradingView 原始请求"));
-  panel.append(payload ? node("pre", payload) :
-    node("p", "原始请求日志不可用。"));
+  if (!payload) {
+    panel.append(node("p", "TradingView 原始请求日志不可用。", "meta"));
+    return;
+  }
+  const raw = node("details");
+  raw.append(node("summary", "查看 TradingView 原始请求"), node("pre", payload));
+  panel.append(raw);
+}
+
+function detailPanel(id, subtitle, status) {
+  const panel = node("article", undefined, "panel detail-panel");
+  const header = node("header");
+  const title = node("div");
+  title.append(node("h2", "信号 " + id), node("p", subtitle, "meta"));
+  header.append(title, status);
+  panel.append(header);
+  return [panel, header];
 }
 
 async function rejectedTrace(parent, item) {
   const result = await api("/console-api/order-recovery/" + encodeURIComponent(item.request_id));
-  const panel = node("article", undefined, "panel");
-  panel.append(node("h2", "信号 " + item.signal_id),
-    node("p", "网关拒绝入队 · HTTP " + item.status + " · " + time(item.received_at_ms)),
-    node("p", "没有下单任务。"));
+  const [panel] = detailPanel(item.signal_id, "HTTP " + item.status + " · " + time(item.received_at_ms),
+    badge("网关拒绝入队", "bad"));
+  panel.append(node("p", "没有下单任务。", "meta"));
   const quantity = item.quantity || (item.quantity_percent ? item.quantity_percent + "%" : null);
   table(panel, ["字段", "值"], [
     ["请求 ID", item.request_id], ["策略", item.strategy_id], ["交易对", item.symbol],
@@ -530,21 +697,24 @@ async function rejectedTrace(parent, item) {
 
 async function trace(parent, id) {
   const result = await api("/console-api/signals/" + id);
-  const panel = node("article", undefined, "panel");
-  panel.append(node("h2", "信号 " + result.signal_id),
-    node("p", "网关已接收 · " + time(result.received_at_ms)),
-    button("刷新状态", () => trace(parent, id)));
+  const [panel, header] = detailPanel(result.signal_id, time(result.received_at_ms), badge("网关已接收", "info"));
+  const refresh = button("刷新状态", () => trace(parent, id));
+  refresh.prepend(icon("refresh"));
+  header.append(refresh);
   if (!result.strategy_id.startsWith("notify:")) {
     table(panel, ["任务", "账户", "环境", "任务状态", "订单状态", "订单 ID", "成交量", "均价", "错误"],
       result.tasks.map(task => [
         task.parent_task_id ? task.id + "（续 " + task.parent_task_id + "）" : task.id,
-        task.account_id, label(task.environment), label(task.status), label(task.order_status),
+        task.account_id, state(task.environment), state(task.status),
+        task.order_status === "unknown" ? badge("订单状态未知", "warn") : state(task.order_status),
         task.order_id || task.client_order_id, task.filled_quantity, task.average_price, task.error_code || "—"
-      ]), "暂无下单任务");
+      ]), "暂无下单任务", "下单任务和订单状态");
   }
   const receipt = result.notification;
-  panel.append(node("p", receipt ? "飞书 · " + label(receipt.status) + " · 尝试 " + receipt.attempts + " 次" +
-    (receipt.sent_at_ms ? " · " + time(receipt.sent_at_ms) : "") : "无飞书发送记录"));
+  const delivery = node("p", receipt ? "飞书通知 · 尝试 " + receipt.attempts + " 次" +
+    (receipt.sent_at_ms ? " · " + time(receipt.sent_at_ms) : "") + " " : "无飞书发送记录", "meta");
+  if (receipt) delivery.append(state(receipt.status));
+  panel.append(delivery);
   const payload = node("details");
   payload.append(node("summary", "查看网关保存的信号内容"), node("pre", JSON.stringify(result.payload, null, 2)));
   panel.append(payload);
@@ -553,12 +723,27 @@ async function trace(parent, id) {
   panel.scrollIntoView({block: "nearest"});
 }
 
+function pageHeading(title, description, kicker) {
+  heading.textContent = title;
+  document.querySelector("#description").textContent = description;
+  document.querySelector("#page-kicker").textContent = kicker;
+  document.title = title + " · 交易网关";
+}
+
+function setNavOpen(open) {
+  sidebar.toggleAttribute("data-open", open);
+  navToggle.setAttribute("aria-expanded", String(open));
+}
+
 function renderLogin(reason = "") {
-  nav.hidden = true;
-  logout.hidden = true;
-  document.querySelector("#heading").textContent = "管理员登录";
+  document.body.dataset.view = "login";
+  nav.hidden = navToggle.hidden = topbar.hidden = logout.hidden = true;
+  document.querySelector(".sidebar-foot").hidden = true;
+  setNavOpen(false);
+  pageHeading("管理员登录", isPreview ? "请填写任意示例用户名和密码，不要输入真实凭证。" : "登录以访问网关的信号、订单与配置管理。",
+    isPreview ? "本地界面预览" : "访问管理");
   message(reason);
-  const form = node("form", undefined, "panel");
+  const form = node("form", undefined, "panel login-form");
   const username = field(form, "用户名", input());
   username.autocomplete = "username";
   username.required = true;
@@ -585,7 +770,8 @@ function renderLogin(reason = "") {
 
 async function administration(parent) {
   const [users, records] = await Promise.all([api("/console-api/users"), all("/console-api/audit")]);
-  const form = node("form", undefined, "panel");
+  const form = node("form", undefined, "panel editor-form");
+  form.append(node("h2", "管理账号", "form-title"));
   const username = field(form, "用户名", input());
   username.required = true;
   username.pattern = "[a-z0-9][a-z0-9_.\\-]{0,63}";
@@ -618,7 +804,7 @@ async function administration(parent) {
       submit.disabled = false;
     }
   };
-  parent.append(form);
+  parent.append(form, node("h2", "管理员列表"));
   table(parent, ["管理员", "状态", "操作"], users.items.map(user => {
     const controls = node("div", undefined, "actions");
     controls.append(button("重置密码", () => {
@@ -629,56 +815,80 @@ async function administration(parent) {
       if (user.enabled && !confirm("停用管理员 " + user.username + "？")) return;
       return save({username: user.username, operation: user.enabled ? "disable" : "enable"});
     }));
-    return [user.username, user.enabled ? "启用" : "停用", controls];
-  }));
+    return [user.username, user.enabled ? badge("启用", "good") : badge("停用"), controls];
+  }), "暂无管理员", "管理员列表");
   const actions = {admin_create: "新建管理员", admin_reset: "重置密码", admin_enable: "启用管理员",
     admin_disable: "停用管理员", account_enable: "启用交易账户", account_disable: "停用交易账户", strategy_create: "新建策略", strategy_update: "修改策略",
     strategy_update_and_rotate_secret: "修改策略及轮换 Secret"};
   parent.append(node("h2", "最近操作记录"));
   table(parent, ["时间（UTC）", "操作者", "操作", "对象", "结果"], records.reverse().map(record => [
     record.created_at, record.actor, actions[record.operation] || record.operation, record.target,
-    record.result === "success" ? "成功" : "拒绝"
-  ]));
+    record.result === "success" ? badge("成功", "good") : badge("拒绝", "bad")
+  ]), "暂无审计记录", "最近操作记录");
 }
 
-async function render() {
+async function render(focusHeading = false) {
   if (requiresLogin && !session) {
     renderLogin();
     return;
   }
-  nav.hidden = false;
+  document.body.dataset.view = "console";
+  nav.hidden = navToggle.hidden = topbar.hidden = false;
+  document.querySelector(".sidebar-foot").hidden = false;
   logout.hidden = !requiresLogin;
+  document.querySelector("#access-mode").textContent = isPreview ? "模拟数据预览" : (requiresLogin ? "管理员会话" : "本地访问");
   document.querySelector("#administration-link").hidden = !requiresLogin;
   const hash = location.hash.slice(1);
-  const page = Object.hasOwn(titles, hash) && (hash !== "administration" || requiresLogin) ? hash : "overview";
-  document.querySelector("#heading").textContent = titles[page];
-  for (const link of document.querySelectorAll("nav a")) {
+  const page = Object.hasOwn(pagesInfo, hash) && (hash !== "administration" || requiresLogin) ? hash : "overview";
+  pageHeading(...pagesInfo[page]);
+  document.querySelector("#breadcrumb-page").textContent = pagesInfo[page][0];
+  for (const link of nav.querySelectorAll("a")) {
     if (link.hash === "#" + page) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
   }
   message();
   const parent = node("div");
-  content.replaceChildren(parent);
+  const loading = node("p", "正在加载…", "panel loading");
+  loading.setAttribute("role", "status");
+  content.replaceChildren(loading, parent);
+  if (focusHeading) heading.focus();
   const pages = {overview, accounts, positions, strategies, signals, administration, notifications: target => signals(target, true)};
   try { await pages[page](parent); }
   catch (error) { if (parent.isConnected) message(error.message, true); }
+  finally { loading.remove(); }
 }
 
+navToggle.onclick = () => setNavOpen(!sidebar.hasAttribute("data-open"));
+sidebar.addEventListener("keydown", event => {
+  if (event.key === "Escape" && sidebar.hasAttribute("data-open")) {
+    setNavOpen(false);
+    navToggle.focus();
+  }
+});
 nav.addEventListener("click", event => {
   if (event.defaultPrevented || event.button !== 0 || event.ctrlKey ||
       event.metaKey || event.shiftKey || event.altKey) return;
   const link = event.target.closest("a[href^='#']");
   if (!link) return;
   event.preventDefault();
-  location.hash = link.hash;
+  setNavOpen(false);
+  if (link.getAttribute("aria-current") === "page") heading.focus();
+  else location.hash = link.hash;
 });
+document.querySelector(".skip-link").onclick = event => {
+  event.preventDefault();
+  content.focus();
+};
 
 logout.onclick = async () => {
+  logout.disabled = true;
   try {
     await api("/console-api/logout", {}, "POST");
     session = null;
     renderLogin("已退出登录");
+    heading.focus();
   } catch (error) { message(error.message, true); }
+  finally { logout.disabled = false; }
 };
 
 async function boot() {
@@ -688,7 +898,10 @@ async function boot() {
       try { session = await api("/console-api/session"); }
       catch (error) { if (error.message !== "login_required") throw error; }
     }
-    window.addEventListener("hashchange", render);
+    window.addEventListener("hashchange", () => {
+      setNavOpen(false);
+      render(true);
+    });
     await render();
   } catch (error) { message(error.message, true); }
 }
