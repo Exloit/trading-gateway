@@ -3,11 +3,13 @@ package api
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"testing"
 
+	"trading-gateway/internal/exchange"
 	"trading-gateway/internal/storage"
 )
 
@@ -25,7 +27,12 @@ func TestWebConsoleAuthentication(t *testing.T) {
 		t.Fatal(err)
 	}
 	admin := http.NewServeMux()
-	Register(admin, db, "private", nil, nil, nil)
+	spotReads := 0
+	Register(admin, db, "private", nil, nil, nil, func(context.Context) ([]exchange.SpotAccount, error) {
+		spotReads++
+		return []exchange.SpotAccount{{AccountID: "fixture-demo", Exchange: "binance", Environment: "demo", Status: "ready",
+			Assets: []exchange.SpotAsset{{Asset: "USDT", Total: "5", Available: "0"}}}}, nil
+	})
 	handler, err := WebConsole(admin, db, "private", nil, "https://admin.example")
 	if err != nil {
 		t.Fatal(err)
@@ -70,9 +77,27 @@ func TestWebConsoleAuthentication(t *testing.T) {
 	if len(cookies) != 1 || !cookies[0].Secure || !cookies[0].HttpOnly {
 		t.Fatal("missing secure session cookie")
 	}
-	if result := request("GET", "/console-api/exchange-positions", origin, "", "", cookies); result.Code != 200 ||
-		result.Body.String() != "{\"accounts\":[]}\n" {
+	if spotReads != 0 {
+		t.Fatal("unauthenticated requests reached the spot snapshot source")
+	}
+	result := request("GET", "/console-api/exchange-positions", origin, "", "", cookies)
+	if result.Code != 200 {
 		t.Fatalf("authenticated positions: %d %s", result.Code, result.Body)
+	}
+	var positions struct {
+		Accounts     []json.RawMessage      `json:"accounts"`
+		SpotAccounts []exchange.SpotAccount `json:"spot_accounts"`
+	}
+	if err := json.NewDecoder(result.Body).Decode(&positions); err != nil {
+		t.Fatalf("decode authenticated positions: %v", err)
+	}
+	if spotReads != 1 || positions.Accounts == nil || len(positions.Accounts) != 0 || len(positions.SpotAccounts) != 1 {
+		t.Fatalf("unexpected authenticated positions: %+v, spot reads: %d", positions, spotReads)
+	}
+	wallet := positions.SpotAccounts[0]
+	if wallet.AccountID != "fixture-demo" || wallet.Status != "ready" || len(wallet.Assets) != 1 ||
+		wallet.Assets[0] != (exchange.SpotAsset{Asset: "USDT", Total: "5", Available: "0"}) {
+		t.Fatalf("unexpected authenticated spot wallet: %+v", wallet)
 	}
 	if result := request("POST", "/console-api/logout", origin, "", "", cookies); result.Code != 403 {
 		t.Fatalf("without CSRF: %d", result.Code)
