@@ -175,7 +175,7 @@ func TestSpotAssetsValidatesWalletResponses(t *testing.T) {
 		{"Binance numeric amount", "binance", `{"balances":[{"asset":"ETH","free":1,"locked":"0"}]}`, false},
 		{"Binance duplicate", "binance", `{"balances":[{"asset":"ETH","free":"0","locked":"0"},{"asset":"ETH","free":"1","locked":"0"}]}`, false},
 		{"Binance invalid symbol", "binance", `{"balances":[{"asset":"ETH/USDT","free":"1","locked":"0"}]}`, false},
-		{"Binance symbol with direction override", "binance", `{"balances":[{"asset":"ETH‮","free":"1","locked":"0"}]}`, false},
+		{"Binance symbol with direction override", "binance", `{"balances":[{"asset":"ETH` + string(rune(0x202E)) + `","free":"1","locked":"0"}]}`, false},
 		{"Binance provider error", "binance", `{"code":-2015,"msg":"private provider detail","balances":[]}`, false},
 		{"Binance oversized amount", "binance", `{"balances":[{"asset":"ETH","free":"` + strings.Repeat("9", 97) + `","locked":"0"}]}`, false},
 		{"Bybit empty", "bybit", `{"retCode":0,"result":{"list":[{"accountType":"UNIFIED","coin":[]}]}}`, true},
