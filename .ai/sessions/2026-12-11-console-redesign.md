@@ -7,3 +7,9 @@
 - `docs/wiki/Operations.md` 和 `docs/wiki/Testing.md`：说明新布局、统计口径和预览方法。未发布或同步远程 Wiki。
 
 验证：运行 `node --check` 检查三份 JS/Node 源码，`git diff --check` 检查空白；使用本机 Playwright 和缓存 Chromium 运行 `node scripts/console-preview-smoke.cjs`，通过桌面与 320px 视口。另验证 390px 及中间视口、宽表格不撑开页面、CSP 下加载无异常，并目视检查概览、信号、持仓和登录截图。主要标签及正文文字对比超过 4.5:1。未触发 GitHub Actions，未重新编译 Go，未访问生产网关或交易所。待用户确认设计后再按既有构建流程进行网关集成验收和部署。
+
+## 发布验证
+
+用户确认发布后，通过 SSH 将 `0c1d986` 推送到 `main` 触发 GitHub Actions 48714708395。使用已授权的 GitHub CLI 下载 `gateway-binaries` 和 `ccxt-linux-amd64`，校验两个压缩包的 SHA-256。8 个测试二进制和 6 个只读公开市场探针通过。隔离网络中运行构建产物，验证回环管理台和 Webhook 到模拟成交；管理台 HTML、CSS、JS 与源码一致。
+
+确认生产队列无待处理、执行中或核对中的任务后，保留旧二进制并原子替换，再重启原服务。验证生产健康、通过本机 HTTPS 反代提供新版资源，以及未登录 API 返回 `401`。不改交易配置、不发实盘订单。同步 Wiki 的 Operations 和 Testing 页面（`3e0762c`）。
