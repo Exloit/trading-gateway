@@ -43,11 +43,14 @@ func ClaimTestnetSpot(ctx context.Context, db *sql.DB, now time.Time, ttl time.D
 	return claim(ctx, db, now, ttl, accountID, venue, "spot", "testnet", "testnet", false)
 }
 
-func ClaimBybitTestnetPerpetual(ctx context.Context, db *sql.DB, now time.Time, ttl time.Duration, accountID string) (Lease, error) {
+func ClaimTestnetPerpetual(ctx context.Context, db *sql.DB, now time.Time, ttl time.Duration, accountID, venue string) (Lease, error) {
 	if accountID == "" {
 		return Lease{}, errors.New("account ID is required")
 	}
-	return claim(ctx, db, now, ttl, accountID, "bybit", "usdt_perpetual", "testnet", "testnet", false)
+	if venue != "bybit" && venue != "okx" {
+		return Lease{}, errors.New("unsupported perpetual testnet exchange")
+	}
+	return claim(ctx, db, now, ttl, accountID, venue, "usdt_perpetual", "testnet", "testnet", false)
 }
 
 func ClaimBinanceDemo(ctx context.Context, db *sql.DB, now time.Time, ttl time.Duration, accountID, market string) (Lease, error) {

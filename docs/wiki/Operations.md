@@ -12,6 +12,12 @@ Linux 可用 systemd 运行 GitHub Actions 产物，使用服务用户和持久�
 | 请求撤单 | 对应订单路径下的 `POST /{task_id}/cancel` |
 | 停止领取新任务或恢复 | `POST /api/v1/system/pause`、`POST /api/v1/system/resume` |
 
+## OKX 模拟盘
+
+在 OKX Demo Trading 创建仅有读写交易权限的 API Key，通过本地管理接口登记 `exchange: okx`、`environment: testnet`、`network: testnet` 的账户。OKX 要求同时提供 API Key、API Secret 和创建密钥时设置的 Passphrase。不要把它们写入 TradingView、项目文件或日志。
+
+设置 `TG_OKX_SPOT_TESTNET_ACCOUNT` 和 `TG_OKX_PERPETUAL_TESTNET_ACCOUNT` 指向同一个账户 ID，按市场分别绑定策略。永续目前只接入合约模式（Futures）、单向全仓；在 OKX 模拟盘上先设置杠杆，再为永续路由填写匹配的杠杆、下单金额上限、持仓上限及交易对映射。网关不代改杠杆和持仓模式，管理台持仓页也不列 OKX 仓位。可通过测试环境订单接口查询网关订单，再到 OKX 模拟盘独立确认。
+
 ## 飞书与排错
 
 通过部署环境配置 `TG_FEISHU_WEBHOOK_URL`。新告警落库后会排队异步通知。浏览交易所订单或网关状态确认成交。可选的 `TG_FEISHU_SYMBOL_NAMES` 用于将图表代码映射为飞书展示名。

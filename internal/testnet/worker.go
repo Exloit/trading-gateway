@@ -42,7 +42,11 @@ func New(db *sql.DB, accountID, exchange string, connect func([]byte) (Venue, er
 }
 
 func NewBybitPerpetual(db *sql.DB, accountID string, connect func([]byte) (Venue, error)) *Worker {
-	w := New(db, accountID, "bybit", connect)
+	return NewTestnetPerpetual(db, accountID, "bybit", connect)
+}
+
+func NewTestnetPerpetual(db *sql.DB, accountID, venue string, connect func([]byte) (Venue, error)) *Worker {
+	w := New(db, accountID, venue, connect)
 	w.market = "usdt_perpetual"
 	return w
 }
@@ -129,7 +133,7 @@ func (w *Worker) Tick(ctx context.Context) error {
 	} else if w.network == "demo" {
 		lease, err = storage.ClaimBinanceDemo(ctx, w.db, time.Now(), time.Minute, w.accountID, w.market)
 	} else if w.market == "usdt_perpetual" {
-		lease, err = storage.ClaimBybitTestnetPerpetual(ctx, w.db, time.Now(), time.Minute, w.accountID)
+		lease, err = storage.ClaimTestnetPerpetual(ctx, w.db, time.Now(), time.Minute, w.accountID, w.exchange)
 	} else {
 		lease, err = storage.ClaimTestnetSpot(ctx, w.db, time.Now(), time.Minute, w.accountID, w.exchange)
 	}
@@ -269,6 +273,9 @@ func (w *Worker) prepare(venue Venue, input alert, route webhook.Binding, requir
 	marginMode := route.MarginMode
 	if perpetual && marginMode == "" {
 		marginMode = "cross"
+	}
+	if perpetual && w.exchange == "okx" && marginMode != "cross" {
+		return exchange.OrderRequest{}, errors.New("OKX Demo perpetual requires cross margin")
 	}
 	if perpetual && !marginBudgetOnly && !maxPosition.IsPositive() {
 		return exchange.OrderRequest{}, errors.New("positive perpetual position limit required")

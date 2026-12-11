@@ -117,7 +117,7 @@ func run(ctx context.Context, logger *slog.Logger, backup, initAdmin string) err
 		}
 	}
 	var exchangeWorkers, positionWorkers []*testnet.Worker
-	selected := make(map[string]bool)
+	selected := make(map[string]string)
 	liveAccounts := make(map[string]api.LiveAccount)
 	liveEnabled := os.Getenv("TG_ENABLE_LIVE_TRADING") == "true"
 	for _, entry := range []struct {
@@ -126,6 +126,7 @@ func run(ctx context.Context, logger *slog.Logger, backup, initAdmin string) err
 		portfolioMargin              bool
 	}{
 		{"okx", "TG_OKX_SPOT_TESTNET_ACCOUNT", "testnet", false, false},
+		{"okx", "TG_OKX_PERPETUAL_TESTNET_ACCOUNT", "testnet", true, false},
 		{"bybit", "TG_BYBIT_SPOT_TESTNET_ACCOUNT", "testnet", false, false},
 		{"bybit", "TG_BYBIT_PERPETUAL_TESTNET_ACCOUNT", "testnet", true, false},
 		{"binance", "TG_BINANCE_SPOT_DEMO_ACCOUNT", "demo", false, false},
@@ -149,10 +150,13 @@ func run(ctx context.Context, logger *slog.Logger, backup, initAdmin string) err
 		if _, exists := cfg.SimulatedAccounts[account]; exists {
 			return errors.New("exchange account ID conflicts with a simulated account")
 		}
-		if selected[account] {
+		// OKX Demo uses one trading account for both markets. Route by market
+		// but keep the same account ID so the queue serializes its orders.
+		if previous := selected[account]; previous != "" &&
+			!(previous == "TG_OKX_SPOT_TESTNET_ACCOUNT" && entry.variable == "TG_OKX_PERPETUAL_TESTNET_ACCOUNT") {
 			return errors.New("account configured for multiple workers")
 		}
-		selected[account] = true
+		selected[account] = entry.variable
 		connect := func(encrypted []byte) (testnet.Venue, error) {
 			cleartext, err := vault.Open(account, encrypted)
 			if err != nil {
@@ -187,7 +191,7 @@ func run(ctx context.Context, logger *slog.Logger, backup, initAdmin string) err
 		} else if entry.environment == "demo" {
 			worker = testnet.NewBinanceDemo(db, account, entry.perpetual, connect)
 		} else if entry.perpetual {
-			worker = testnet.NewBybitPerpetual(db, account, connect)
+			worker = testnet.NewTestnetPerpetual(db, account, entry.venue, connect)
 		} else {
 			worker = testnet.New(db, account, entry.venue, connect)
 		}
