@@ -92,6 +92,10 @@ tar -xzf ccxt-linux-amd64.tar.gz
 
 永续仅接入合约模式（Futures，`acctLv=2`）、单向持仓（`net_mode`）、全仓 USDT 永续。请在 OKX 模拟盘设置持仓模式和杠杆，网关不会替你修改它们。永续路由配置 `market: usdt_perpetual`、显式交易对映射（例如 `BTC/USDT:USDT`）、`margin_mode: cross`、实际 `leverage`、`max_order_notional` 及 `max_position`。信号数量使用基础币，按交易所合约乘数和步长转换为张数；平仓使用 ReduceOnly。下单前实时读取仓位，没有接入管理台持仓快照。现货买卖、重启后撤单及永续市价开多、只减仓平多已在隔离网关通过 OKX 模拟盘验收。执行入口默认关闭。见 [验收范围](docs/wiki/Testing.md#okx-demo-验收)。
 
+### OKX 实盘持仓（仅查询）
+
+可独立配置 OKX 全球站 USDT 永续的持仓展示，不注册交易账户，也不启用实盘下单。网关从 `TG_OKX_POSITIONS_CREDENTIALS_FILE` 指定的服务专用文件加载凭证，在启动和每 30 秒查询持仓。管理员可在「交易所持仓」查看最新快照。建议使用仅有读取权限、绑定部署 IP 的 Key。详见 [部署说明](docs/wiki/Operations.md#okx-实盘持仓仅查询)。
+
 ### Bybit Testnet USDT 永续
 
 用 `TG_BYBIT_PERPETUAL_TESTNET_ACCOUNT` 选择启用的 Bybit 测试网账户。当前支持统一账户的单向持仓。配置 `market: usdt_perpetual`、显式 `symbols` 映射、`max_order_notional`、正数 `max_position`、与交易所一致的正整数 `leverage`，以及可选的 `margin_mode`（默认 `cross`）。网关核对交易所已有的杠杆和保证金模式，遇到不匹配时拒绝执行。下单数量为基础币单位，发送前按市场的合约乘数及步长转换。平仓订单使用 ReduceOnly。Worker 使用交易所已有的保证金模式和杠杆。

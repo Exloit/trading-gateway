@@ -117,6 +117,7 @@ func run(ctx context.Context, logger *slog.Logger, backup, initAdmin string) err
 		}
 	}
 	var exchangeWorkers, positionWorkers []*testnet.Worker
+	var positionSources []api.PositionSnapshotSource
 	selected := make(map[string]string)
 	liveAccounts := make(map[string]api.LiveAccount)
 	liveEnabled := os.Getenv("TG_ENABLE_LIVE_TRADING") == "true"
@@ -200,10 +201,21 @@ func run(ctx context.Context, logger *slog.Logger, backup, initAdmin string) err
 		}
 		if worker.EnablePositionSync() {
 			positionWorkers = append(positionWorkers, worker)
+			positionSources = append(positionSources, worker)
 		}
 		exchangeWorkers = append(exchangeWorkers, worker)
 	}
-	api.Register(mux, db, cfg.AdminToken, vault, liveAccounts, cfg.NotificationDigests, positionWorkers...)
+	okxPositions, err := configuredOKXPositions()
+	if err != nil {
+		return err
+	}
+	if okxPositions != nil {
+		if cfg.AdminToken == "" {
+			return errors.New("OKX position monitoring requires the gateway admin token")
+		}
+		positionSources = append(positionSources, okxPositions)
+	}
+	api.Register(mux, db, cfg.AdminToken, vault, liveAccounts, cfg.NotificationDigests, positionSources...)
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		if err := db.PingContext(r.Context()); err != nil {
@@ -253,6 +265,9 @@ func run(ctx context.Context, logger *slog.Logger, backup, initAdmin string) err
 	}
 	for _, worker := range positionWorkers {
 		workers.Go(func() { worker.RunPositionSync(workerCtx) })
+	}
+	if okxPositions != nil {
+		workers.Go(func() { okxPositions.run(workerCtx) })
 	}
 	for _, exchangeWorker := range exchangeWorkers {
 		workers.Go(func() {

@@ -94,7 +94,9 @@ createServer((req, res) => {
       {exchange: "bybit", account_id: "sample-bybit", environment: "testnet", status: "ready", updated_at_ms: received,
         positions: [{symbol: "BTC/USDT:USDT", side: "long", quantity: "0.0125", entry_price: "65420.50",
           mark_price: "65801.20", unrealized_pnl: "4.75875000", leverage: "3", margin_mode: "cross"}]},
-      {exchange: "binance", account_id: "sample-binance", environment: "demo", status: "stale", updated_at_ms: received - 3_600_000, positions: []}
+      {exchange: "binance", account_id: "sample-binance", environment: "demo", status: "stale", updated_at_ms: received - 3_600_000, positions: []},
+      {exchange: "okx", account_id: "sample-okx", environment: "live", read_only: true, status: "ready", updated_at_ms: received,
+        positions: [{symbol: "ETH/USDT:USDT", side: "short", quantity: "0.12", entry_price: "3812.9", mark_price: "3781.2", margin_mode: "cross"}]}
     ]).items});
     case "/console-api/signals": {
       const entry = searchParams.get("kind") === "notify" ? notice : trade;

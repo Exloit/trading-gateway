@@ -19,6 +19,7 @@ type PositionAccount struct {
 	AccountID   string                    `json:"account_id"`
 	Exchange    string                    `json:"exchange"`
 	Environment string                    `json:"environment"`
+	ReadOnly    bool                      `json:"read_only,omitempty"`
 	Status      string                    `json:"status"`
 	UpdatedAt   int64                     `json:"updated_at_ms"`
 	Positions   []exchange.PositionDetail `json:"positions"`

@@ -64,6 +64,10 @@ async function withPreview(browser, flags, viewport, check) {
       await go(page, "positions");
       await text(page, "4.75875000");
       await text(page, "暂时无法确认当前持仓");
+      const okx = page.getByRole("region", {name: "OKX · sample-okx持仓表格"});
+      await visible(okx.getByRole("cell", {name: "ETH/USDT:USDT", exact: true}));
+      await visible(okx.getByRole("cell", {name: "0.12", exact: true}));
+      await visible(page.getByRole("heading", {name: /OKX · sample-okx.*仅查询/}));
       await go(page, "strategies");
       await button(page, "编辑").click();
       await heading(page, "编辑策略 · demo-breakout");

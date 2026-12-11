@@ -16,7 +16,13 @@ Linux 可用 systemd 运行 GitHub Actions 产物，使用服务用户和持久�
 
 在 OKX Demo Trading 创建仅有读写交易权限的 API Key，通过本地管理接口登记 `exchange: okx`、`environment: testnet`、`network: testnet` 的账户。OKX 要求同时提供 API Key、API Secret 和创建密钥时设置的 Passphrase。不要把它们写入 TradingView、项目文件或日志。
 
-设置 `TG_OKX_SPOT_TESTNET_ACCOUNT` 和 `TG_OKX_PERPETUAL_TESTNET_ACCOUNT` 指向同一个账户 ID，按市场分别绑定策略。永续目前只接入合约模式（Futures）、单向全仓；在 OKX 模拟盘上先设置杠杆，再为永续路由填写匹配的杠杆、下单金额上限、持仓上限及交易对映射。网关不代改杠杆和持仓模式，管理台持仓页也不列 OKX 仓位。两个 Worker 默认关闭。若共用一个账户 ID，任一市场的未终结订单都可能阻塞另一市场的新任务；停用 Worker 前先确认其订单已终结。可通过测试环境订单接口查询网关订单，再到 OKX 模拟盘独立确认。
+设置 `TG_OKX_SPOT_TESTNET_ACCOUNT` 和 `TG_OKX_PERPETUAL_TESTNET_ACCOUNT` 指向同一个账户 ID，按市场分别绑定策略。永续目前只接入合约模式（Futures）、单向全仓；在 OKX 模拟盘上先设置杠杆，再为永续路由填写匹配的杠杆、下单金额上限、持仓上限及交易对映射。网关不代改杠杆和持仓模式，OKX 模拟盘仓位不进入管理台持仓页。两个 Worker 默认关闭。若共用一个账户 ID，任一市场的未终结订单都可能阻塞另一市场的新任务；停用 Worker 前先确认其订单已终结。可通过测试环境订单接口查询网关订单，再到 OKX 模拟盘独立确认。
+
+## OKX 实盘持仓（仅查询）
+
+在 OKX 全球站为此用途单独创建仅读取、绑定部署 IP 的 Key。凭证文件按 API Key、API Secret、Passphrase 三行保存，限制文件权限，不写入普通环境变量、策略、代码或日志。`TG_OKX_POSITIONS_CREDENTIALS_FILE` 只保存服务可读的凭证文件路径，不设置时不启用。
+
+systemd 部署建议用 `systemd-creds encrypt --with-key=host --name=okx-positions 输入文件 加密凭证文件` 加密存放。服务 drop-in 的 `[Service]` 配置中设置 `LoadCredentialEncrypted=okx-positions:/绝对路径/加密凭证文件` 和 `Environment=TG_OKX_POSITIONS_CREDENTIALS_FILE=%d/okx-positions`。重载 systemd 并重启网关后，在「交易所持仓」核对带「仅查询」标签的 OKX 快照。该配置不使用交易账户或实盘交易开关，只查询 USDT 永续合约；移除配置并重启即停用。
 
 ## 飞书与排错
 

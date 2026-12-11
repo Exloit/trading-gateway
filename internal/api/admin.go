@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"crypto/sha256"
 	"crypto/subtle"
 	"database/sql"
@@ -17,7 +18,11 @@ import (
 	"trading-gateway/internal/testnet"
 )
 
-func Register(mux *http.ServeMux, db *sql.DB, token string, vault *security.Vault, liveAccounts map[string]LiveAccount, notificationDigests map[string][32]byte, positionWorkers ...*testnet.Worker) {
+type PositionSnapshotSource interface {
+	PositionSnapshot(context.Context) (testnet.PositionAccount, bool)
+}
+
+func Register(mux *http.ServeMux, db *sql.DB, token string, vault *security.Vault, liveAccounts map[string]LiveAccount, notificationDigests map[string][32]byte, positionSources ...PositionSnapshotSource) {
 	if token == "" {
 		return
 	}
@@ -107,8 +112,8 @@ func Register(mux *http.ServeMux, db *sql.DB, token string, vault *security.Vaul
 	}
 	protected("GET /console-api/exchange-positions", func(w http.ResponseWriter, r *http.Request) {
 		accounts := []testnet.PositionAccount{}
-		for _, worker := range positionWorkers {
-			if snapshot, ok := worker.PositionSnapshot(r.Context()); ok {
+		for _, source := range positionSources {
+			if snapshot, ok := source.PositionSnapshot(r.Context()); ok {
 				accounts = append(accounts, snapshot)
 			}
 		}

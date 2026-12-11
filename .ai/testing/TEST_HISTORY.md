@@ -1,5 +1,6 @@
 # 验证历史
 
+- 2026-12-11，OKX 实盘持仓预检：对 OKX 全球站使用 `GET /api/v5/account/config` 及 `GET /api/v5/account/positions?instType=SWAP` 验证生产鉴权。只查询，不提交订单或修改账户设置。新增位置签名、合约数量换算、快照过期标记与管理端鉴权回归。
 - 2026-12-11，OKX Demo 修正版：Actions [48736136311](https://github.com/Exloit/trading-gateway/actions/runs/48736136311)（`469df149`）的两份产物通过 SHA-256，8 个测试程序及 6 个公开市场探针通过。Linux AMD64 隔离网关经本地 Webhook 验收 `BTC-USDT` 限价挂单及重启后原单撤销、市价买卖、告警去重；`BTC-USDT-SWAP` 在合约模式、单向全仓 3 倍杠杆下成交 `0.01` 张开多及等量 ReduceOnly 平多。分别通过 OKX Demo 独立核对订单，永续收尾无仓位、无挂单。未部署生产。
 
 - 2026-12-11，OKX Demo 初次预检：新增签名请求与模拟盘标志、现货和永续余额读取、空仓杠杆、币数量换算、ReduceOnly 与同账户串行回归用例。`gofmt` 和 `git diff --check` 通过；新 Go 测试未编译运行，远端订单验收未通过。独立只读请求通过模拟盘鉴权，账户、余额和持仓接口返回成功；组合保证金模式的全仓杠杆查询返回 `59111`。校验 GitHub Actions 48714708395 已有产物的 SHA-256 后，用隔离数据库运行旧版网关，现货 Webhook 入队和去重成功，但限价单在准备阶段以 `testnet_preparation_failed` 终止，未产生提交意图。未执行后续市价单或永续订单，不改生产配置和交易所账户模式。

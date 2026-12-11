@@ -320,7 +320,9 @@ async function positions(parent) {
       const name = [exchangeName(account.exchange), account.account_id].join(" · ");
       const [group, header] = surface(name, account.updated_at_ms
         ? "最近一次更新 " + time(account.updated_at_ms) : "尚无持仓快照");
-      header.querySelector("h2").append(state(account.environment));
+      const heading = header.querySelector("h2");
+      heading.append(state(account.environment));
+      if (account.read_only) heading.append(badge("仅查询", "quiet"));
       header.append(state(account.status, statusLabels[account.status] ?? "状态未知"));
       const empty = account.status === "ready" ? "当前无持仓" : "暂时无法确认当前持仓";
       const num = title => [title, "align-end keep-value"];
