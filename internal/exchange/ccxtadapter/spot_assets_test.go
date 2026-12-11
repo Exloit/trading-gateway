@@ -35,6 +35,8 @@ func TestSpotAssetsSignedWallets(t *testing.T) {
 	const binanceBody = `{"balances":[
 		{"asset":"BTC","free":"9007199254740993.000000000000000001","locked":"0.000000000000000002"},
 		{"asset":"USDT","free":"0.00","locked":"3"},
+		{"asset":"测试币","free":"2","locked":"0.5"},
+		{"asset":"另一币","free":"0","locked":"0"},
 		{"asset":"ETH","free":"0","locked":"0"}]}`
 	const bybitBody = `{"retCode":0,"result":{"list":[{"accountType":"UNIFIED","totalAvailableBalance":"800","coin":[
 		{"coin":"BTC","walletBalance":"0.100000000000000001","equity":"2","free":"0.1","availableToWithdraw":"1","totalPositionIM":"0.6"},
@@ -79,6 +81,7 @@ func TestSpotAssetsSignedWallets(t *testing.T) {
 			want := []exchange.SpotAsset{
 				{Asset: "BTC", Total: "9007199254740993.000000000000000003", Available: "9007199254740993.000000000000000001"},
 				{Asset: "USDT", Total: "3", Available: "0"},
+				{Asset: "测试币", Total: "2.5", Available: "2"},
 			}
 			if tc.venue == "bybit" {
 				want = []exchange.SpotAsset{
@@ -172,6 +175,7 @@ func TestSpotAssetsValidatesWalletResponses(t *testing.T) {
 		{"Binance numeric amount", "binance", `{"balances":[{"asset":"ETH","free":1,"locked":"0"}]}`, false},
 		{"Binance duplicate", "binance", `{"balances":[{"asset":"ETH","free":"0","locked":"0"},{"asset":"ETH","free":"1","locked":"0"}]}`, false},
 		{"Binance invalid symbol", "binance", `{"balances":[{"asset":"ETH/USDT","free":"1","locked":"0"}]}`, false},
+		{"Binance symbol with direction override", "binance", `{"balances":[{"asset":"ETH‮","free":"1","locked":"0"}]}`, false},
 		{"Binance provider error", "binance", `{"code":-2015,"msg":"private provider detail","balances":[]}`, false},
 		{"Binance oversized amount", "binance", `{"balances":[{"asset":"ETH","free":"` + strings.Repeat("9", 97) + `","locked":"0"}]}`, false},
 		{"Bybit empty", "bybit", `{"retCode":0,"result":{"list":[{"accountType":"UNIFIED","coin":[]}]}}`, true},

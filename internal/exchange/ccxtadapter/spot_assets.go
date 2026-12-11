@@ -30,7 +30,11 @@ var (
 	errSpotWalletUnavailable = errors.New("spot wallet unavailable")
 	errSpotWalletResponse    = errors.New("invalid spot wallet response")
 	spotWalletAsset          = regexp.MustCompile(`^[A-Z0-9][A-Z0-9._-]{0,31}$`)
-	spotWalletAmount         = regexp.MustCompile(`^-?[0-9]+(\.[0-9]+)?$`)
+	// Binance account responses include listed non-ASCII currency symbols,
+	// even when those currencies have zero balances. Exclude control and
+	// formatting characters, whitespace, and markup from displayed labels.
+	binanceWalletAsset = regexp.MustCompile(`^[\p{L}\p{Nd}][\p{L}\p{Nd}\p{M}._-]{0,31}$`)
+	spotWalletAmount   = regexp.MustCompile(`^-?[0-9]+(\.[0-9]+)?$`)
 
 	// The SDK signs the requests, but v4.5.95 owns an unexported HTTP client
 	// that uses environment proxies and follows redirects. Use direct HTTPS
@@ -160,7 +164,7 @@ func parseBinanceSpotWallet(response binanceSpotWallet) ([]exchange.SpotAsset, e
 	for _, row := range response.Balances {
 		free, freeOK := parseSpotWalletAmount(row.Free)
 		locked, lockedOK := parseSpotWalletAmount(row.Locked)
-		if !spotWalletAsset.MatchString(row.Asset) || seen[row.Asset] || !freeOK || !lockedOK || free.IsNegative() || locked.IsNegative() {
+		if !binanceWalletAsset.MatchString(row.Asset) || seen[row.Asset] || !freeOK || !lockedOK || free.IsNegative() || locked.IsNegative() {
 			return nil, errSpotWalletResponse
 		}
 		seen[row.Asset] = true
