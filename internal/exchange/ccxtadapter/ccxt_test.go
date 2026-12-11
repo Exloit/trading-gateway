@@ -47,7 +47,7 @@ func TestPerpetualReduceOnlyUsesContractAmount(t *testing.T) {
 	adapter := Adapter{venue: "okx", perpetual: true, client: client, authenticated: true}
 	_, err := adapter.PlaceOrder(exchange.OrderRequest{ClientID: "client582", Symbol: "BTC/USDT:USDT", Side: "sell", Type: "market",
 		Amount: decimal.NewFromInt(2), ReduceOnly: true, MarginMode: "cross"})
-	if err != nil || client.quoteCost != 0 || client.regular != 2 || client.params["reduceOnly"] != true || client.params["tdMode"] != "cross" {
+	if err != nil || client.quoteCost != 0 || client.regular != 2 || client.params["reduceOnly"] != true || client.params["tdMode"] != "cross" || client.params["posSide"] != "net" {
 		t.Fatalf("adapted close = %v %+v", err, client)
 	}
 }

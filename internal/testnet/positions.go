@@ -43,7 +43,9 @@ type positionSource interface {
 }
 
 func (w *Worker) EnablePositionSync() bool {
-	if w.market != "usdt_perpetual" {
+	// OKX execution uses a fresh REST position read for each order. Do not
+	// advertise console snapshots until the account has a position sync source.
+	if w.market != "usdt_perpetual" || w.exchange == "okx" {
 		return false
 	}
 	w.positions = &positionCache{status: "syncing", wake: make(chan struct{}, 1)}

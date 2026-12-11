@@ -86,6 +86,12 @@ tar -xzf ccxt-linux-amd64.tar.gz
 
 用本地管理 Token 调用 `GET /api/v1/testnet-orders` 查看远端测试订单意图及核对状态。对未终结的订单，调用 `POST /api/v1/testnet-orders/{task_id}/cancel`。HTTP 202 表示撤单请求已落库。Worker 确认原单仍然挂单后尝试撤单，再查询原单终态。若撤单结果未确认，继续查看订单状态；请求已标记尝试时，Worker 会继续核对原单。
 
+### OKX Demo 现货与 USDT 永续
+
+使用 OKX 模拟盘创建的 API Key、API Secret 和 Passphrase，通过本地管理接口登记为一个 `exchange: okx`、`environment: testnet`、`network: testnet` 的账户。仅授予读取与交易权限，不授予提现权限。将 `TG_OKX_SPOT_TESTNET_ACCOUNT` 与 `TG_OKX_PERPETUAL_TESTNET_ACCOUNT` 指向同一个账户 ID；网关按市场分别领取任务，并在该账户范围内串行执行。两个环境变量也可单独配置。OKX 请求使用全球站和 `x-simulated-trading: 1`，没有 OKX 实盘入口。
+
+永续仅接入合约模式（Futures，`acctLv=2`）、单向持仓（`net_mode`）、全仓 USDT 永续。请在 OKX 模拟盘设置持仓模式和杠杆，网关不会替你修改它们。永续路由配置 `market: usdt_perpetual`、显式交易对映射（例如 `BTC/USDT:USDT`）、`margin_mode: cross`、实际 `leverage`、`max_order_notional` 及 `max_position`。信号数量使用基础币，按交易所合约乘数和步长转换为张数；平仓使用 ReduceOnly。下单前实时读取仓位，没有接入管理台持仓快照。现货买卖、重启后撤单及永续市价开多、只减仓平多已在隔离网关通过 OKX 模拟盘验收。执行入口默认关闭。见 [验收范围](docs/wiki/Testing.md#okx-demo-验收)。
+
 ### Bybit Testnet USDT 永续
 
 用 `TG_BYBIT_PERPETUAL_TESTNET_ACCOUNT` 选择启用的 Bybit 测试网账户。当前支持统一账户的单向持仓。配置 `market: usdt_perpetual`、显式 `symbols` 映射、`max_order_notional`、正数 `max_position`、与交易所一致的正整数 `leverage`，以及可选的 `margin_mode`（默认 `cross`）。网关核对交易所已有的杠杆和保证金模式，遇到不匹配时拒绝执行。下单数量为基础币单位，发送前按市场的合约乘数及步长转换。平仓订单使用 ReduceOnly。Worker 使用交易所已有的保证金模式和杠杆。

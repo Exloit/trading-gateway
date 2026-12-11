@@ -110,7 +110,11 @@ func New(venue string, perpetual bool, environment string, creds Credentials) (*
 		}
 		client = bybit
 	case "okx":
-		client = ccxt.NewOkx(config)
+		okx := ccxt.NewOkx(config)
+		if authenticated {
+			okx.DerivedExchange = &okxSignedHeaders{Okx: okx}
+		}
+		client = okx
 	default:
 		return nil, errors.New("unsupported exchange")
 	}
@@ -128,6 +132,15 @@ func New(venue string, perpetual bool, environment string, creds Credentials) (*
 	} else if authenticated {
 		if err := sandbox(client, demo); err != nil {
 			return nil, err
+		}
+		if okx, ok := client.(*ccxt.Okx); ok {
+			headers, _ := okx.Headers.(map[string]any)
+			if okx.Hostname != "www.okx.com" || headers["x-simulated-trading"] != "1" {
+				return nil, errors.New("unexpected OKX Demo endpoint or missing demo header")
+			}
+			if err := validateAPIURLs(okx.Urls, map[string]string{"rest": "https://{hostname}"}); err != nil {
+				return nil, err
+			}
 		}
 	}
 	return &Adapter{client: client, venue: venue, perpetual: perpetual, authenticated: authenticated,
@@ -244,6 +257,9 @@ func (a *Adapter) GetBalance(asset string) (decimal.Decimal, error) {
 	if a.portfolioMargin {
 		return portfolioBalance(a.client.(*ccxt.Binanceusdm), asset)
 	}
+	if client, ok := a.client.(*ccxt.Okx); ok && a.authenticated {
+		return okxDemoBalance(client, asset, a.perpetual)
+	}
 	balances, err := a.client.FetchBalance()
 	if err != nil {
 		return decimal.Zero, err
@@ -262,6 +278,14 @@ func (a *Adapter) GetPosition(symbol string) (exchange.Position, error) {
 	}
 	if client, ok := a.client.(*ccxt.Bybit); ok && a.authenticated && a.perpetual {
 		return a.bybitLinearPosition(client, symbol)
+	}
+	if client, ok := a.client.(*ccxt.Okx); ok && a.authenticated && a.perpetual {
+		market := a.markets[symbol]
+		id, size := text(market.Id), number(market.ContractSize)
+		if id == "" || !market.Swap || market.Linear == nil || !*market.Linear || text(market.Settle) != "USDT" || !size.IsPositive() {
+			return exchange.Position{}, errors.New("OKX USDT perpetual instrument not loaded")
+		}
+		return okxDemoPosition(client, id, size)
 	}
 	positions, err := a.client.FetchPositions(ccxt.WithFetchPositionsSymbols([]string{symbol}))
 	if err != nil {
@@ -307,6 +331,9 @@ func (a *Adapter) OneWay(symbol string) (bool, error) {
 	if client, ok := a.client.(*ccxt.Bybit); ok && a.authenticated && a.perpetual {
 		p, err := a.bybitLinearPosition(client, symbol)
 		return err == nil && !p.Hedged, err
+	}
+	if client, ok := a.client.(*ccxt.Okx); ok && a.authenticated && a.perpetual {
+		return okxDemoOneWay(client)
 	}
 	if a.venue == "bybit" {
 		positions, err := a.client.FetchPositions(ccxt.WithFetchPositionsSymbols([]string{symbol}))
@@ -371,7 +398,11 @@ func (a *Adapter) PlaceOrder(r exchange.OrderRequest) (exchange.Order, error) {
 		params["reduceOnly"] = r.ReduceOnly
 		params["hedged"] = false
 		if a.venue == "okx" {
-			params["tdMode"] = r.MarginMode
+			if r.MarginMode != "cross" {
+				return exchange.Order{}, errors.New("OKX Demo perpetual requires cross margin")
+			}
+			params["tdMode"] = "cross"
+			params["posSide"] = "net"
 		}
 		if a.venue == "bybit" {
 			params["positionIdx"] = 0
