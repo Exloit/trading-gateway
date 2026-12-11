@@ -664,6 +664,15 @@ async function render() {
   catch (error) { if (parent.isConnected) message(error.message, true); }
 }
 
+nav.addEventListener("click", event => {
+  if (event.defaultPrevented || event.button !== 0 || event.ctrlKey ||
+      event.metaKey || event.shiftKey || event.altKey) return;
+  const link = event.target.closest("a[href^='#']");
+  if (!link) return;
+  event.preventDefault();
+  location.hash = link.hash;
+});
+
 logout.onclick = async () => {
   try {
     await api("/console-api/logout", {}, "POST");
