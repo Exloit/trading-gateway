@@ -1,5 +1,7 @@
 # 验证历史
 
+- 2026-12-12，现货资产上线：[Actions 48827018890](https://github.com/Exloit/trading-gateway/actions/runs/48827018890)（`30fda20`）。两份 ZIP 与 tar.gz 的 SHA-256、10 个 Go 测试程序和 6 个公开市场探针通过。Binance Demo、Bybit 实盘/Testnet 和 OKX 实盘钱包与交易所独立只读查询一致；生产网关健康、HTTPS 匿名拦截、静态资源与原有四个永续数据源均验收；确认现货快照在后续轮询更新。未改交易配置、发送交易告警或下单。
+
 - 2026-12-12，现货资产显示：JavaScript 语法检查及 Playwright 模拟桌面、320px 手机验收通过，覆盖独立持仓/余额状态、缺失值与零、小额折叠、钱包别名、资产专用账户。新增各交易所签名/钱包数据、精确估值、状态隔离、凭证轮换和鉴权的 Go 回归，待 GitHub Actions 构建执行。未访问真实交易所账户或部署。
 
 - 2026-12-11，OKX 实盘持仓上线：Actions [48743294787](https://github.com/Exloit/trading-gateway/actions/runs/48743294787) 的两份产物通过 SHA-256，10 个 Go 测试程序和 6 个公开市场探针通过。隔离及生产网关的只读持仓均与独立 OKX GET 比对通过；未认证账户无法查询，浏览器预览验证了「仅查询」标签。发布未启用 OKX 执行 Worker，也未提交任何交易所订单。
