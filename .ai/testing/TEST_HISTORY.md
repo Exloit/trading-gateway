@@ -1,5 +1,7 @@
 # 验证历史
 
+- 2026-12-11，OKX 实盘持仓上线：Actions [48743294787](https://github.com/Exloit/trading-gateway/actions/runs/48743294787) 的两份产物通过 SHA-256，10 个 Go 测试程序和 6 个公开市场探针通过。隔离及生产网关的只读持仓均与独立 OKX GET 比对通过；未认证账户无法查询，浏览器预览验证了「仅查询」标签。发布未启用 OKX 执行 Worker，也未提交任何交易所订单。
+
 - 2026-12-11，OKX 实盘持仓预检：对 OKX 全球站使用 `GET /api/v5/account/config` 及 `GET /api/v5/account/positions?instType=SWAP` 验证生产鉴权。只查询，不提交订单或修改账户设置。新增位置签名、合约数量换算、快照过期标记与管理端鉴权回归。用合成凭证验证 systemd 加密交付，确认带 ACL 的运行时凭证显示为 root:root、0440，且服务用户可读。
 - 2026-12-11，OKX Demo 修正版：Actions [48736136311](https://github.com/Exloit/trading-gateway/actions/runs/48736136311)（`469df149`）的两份产物通过 SHA-256，8 个测试程序及 6 个公开市场探针通过。Linux AMD64 隔离网关经本地 Webhook 验收 `BTC-USDT` 限价挂单及重启后原单撤销、市价买卖、告警去重；`BTC-USDT-SWAP` 在合约模式、单向全仓 3 倍杠杆下成交 `0.01` 张开多及等量 ReduceOnly 平多。分别通过 OKX Demo 独立核对订单，永续收尾无仓位、无挂单。未部署生产。
 
