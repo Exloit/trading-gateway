@@ -14,4 +14,4 @@
 - Binance PM 策略风控开关待 GitHub Actions 构建，使用模拟交易所验证 Webhook 到订单准备，再单独确认生产部署与账户启用。
 - Webhook 密钥按用途和交易环境共享的设计已确认（[ADR 0006](decisions/0006-webhook-secret-scopes.md)）。通知频道同类复用和现有生产密钥的迁移仍待单独安排。
 - 策略列表复制 Secret 已开发（[ADR 0007](decisions/0007-console-copy-strategy-secret.md)），待 Actions 构建、升级迁移和 HTTPS 管理台验收。
-- 持仓页的测试账户显示筛选已通过本地桌面和手机验证，待 Actions 构建及生产验收。
+- 持仓页测试账户筛选已通过桌面、手机、隔离版网关和生产验收，已上线。
