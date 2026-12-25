@@ -316,9 +316,35 @@ async function positions(parent) {
   const marginModes = {cross: "全仓", isolated: "逐仓", portfolio: "组合保证金"};
   const num = title => [title, "align-end keep-value"];
   refresh.prepend(icon("refresh"));
-  actions.append(refresh, node("p", "USDT 估值参考公开现货价格，不代表账户权益或盈亏。", "meta positions-note"));
-  parent.append(actions, accountGroups);
+  actions.append(refresh);
+  const hideTest = field(actions, "隐藏测试账户（Demo / Testnet）", input("checkbox"));
+  const filterKey = "positions-hide-test-accounts";
+  try { hideTest.checked = localStorage.getItem(filterKey) === "1"; } catch {}
+  const filterStatus = node("span", undefined, "meta positions-note");
+  filterStatus.setAttribute("role", "status");
+  filterStatus.hidden = true;
+  actions.append(filterStatus, node("p", "USDT 估值参考公开现货价格，不代表账户权益或盈亏。", "meta positions-note"));
+  const filteredEmpty = emptyState("隐藏测试账户后，没有可显示的账户");
+  filteredEmpty.hidden = true;
+  hideTest.onchange = () => {
+    try { localStorage.setItem(filterKey, hideTest.checked ? "1" : "0"); } catch {}
+    applyFilter();
+  };
+  parent.append(actions, accountGroups, filteredEmpty);
   await load();
+
+  function applyFilter() {
+    const groups = accountGroups.querySelectorAll(":scope > .surface[data-environment]");
+    let hidden = 0;
+    for (const group of groups) {
+      const environment = group.dataset.environment;
+      group.hidden = hideTest.checked && (environment === "demo" || environment === "testnet");
+      if (group.hidden) hidden++;
+    }
+    filterStatus.hidden = !hideTest.checked || groups.length === 0;
+    filterStatus.textContent = "已隐藏 " + hidden + " 个测试账户";
+    filteredEmpty.hidden = hidden === 0 || hidden < groups.length;
+  }
 
   function snapshotSection(group, title, snapshot, emptySnapshot, source) {
     const section = node("section", undefined, "positions-section");
@@ -405,6 +431,7 @@ async function positions(parent) {
     for (const [key, {account, perpetual, spot}] of merged) {
       const name = [exchangeName(account.exchange), account.account_id].join(" · ");
       const [group, header] = surface(name);
+      group.dataset.environment = account.environment;
       const heading = header.querySelector("h2");
       heading.append(state(account.environment));
       if (perpetual?.read_only || spot?.read_only) heading.append(badge("仅查询", "quiet"));
@@ -413,6 +440,7 @@ async function positions(parent) {
       groups.append(group);
     }
     accountGroups.replaceChildren(groups);
+    applyFilter();
   }
 }
 
