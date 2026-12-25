@@ -165,7 +165,7 @@ PM 账户使用 PAPI 查询持仓、可用保证金和订单，并提交订单�
 
 通知中的可选 `reason` 和 `trigger_price` 用于显示策略触发来源与价格。发送失败最多尝试 5 次，默认间隔约 1 分钟。服务在机器人已收到消息但未确认时重试，可能产生重复通知。以 `signal_id` 区分事件。参见 [飞书机器人说明](https://open.feishu.cn/document/client-docs/bot-v3/add-custom-bot)。
 
-可在同一私有环境文件配置 `TG_FEISHU_SYMBOL_NAMES` 为 JSON 对象，将 `source_ticker`（例如 `SSE:600000`）映射为飞书展示名称。未命中使用告警的 `source_name`。这两个字段只用于展示，订单路由读取 `symbol`。
+可在同一私有环境文件配置 `TG_FEISHU_SYMBOL_NAMES` 为 JSON 对象，将 `source_ticker`（普通告警用 `symbol`）映射为飞书展示名称。完整代码优先，未命中时尝试沪深港实时／`_DLY` 前缀和港股数字代码的前导零别名，例如 `HKEX_DLY:700` 可匹配 `HKEX:00700`。仍未命中时使用告警的 `source_name`。名称和别名仅用于展示，不改变告警中的原始代码或交易路由。
 
 
 ### 按百分比下单与全平
