@@ -151,6 +151,8 @@ Binance Demo 与 Bybit Testnet 的 USDT 永续接受 `reverse_short`（由多转
 
 PM 账户使用 PAPI 查询持仓、可用保证金和订单，并提交订单或撤单。双向持仓账户的委托带有明确的 `LONG` 或 `SHORT`。同一标的同时持有多腿和空腿时，网关拒绝自动执行。单向模式的平仓使用 ReduceOnly。两种模式的反转都等待原仓成交且复核空仓。PM 仅使用全仓，路由杠杆须与交易所设置一致。开仓时对账户级可用保证金和 USDT 资金同时校验。
 
+在管理台「策略」中，Binance PM 的**单笔名义金额上限**和**最大仓位限制**可独立启停。新策略默认关闭两个上限，开仓按实时可用保证金的 95% 计算。打开任一上限后超限拒单，不会自动缩量。保存立即用于新告警，已入队订单保留原路由。见[账户、路由和数量](docs/wiki/Accounts-and-Sizing.md#binance-组合保证金pm实盘永续)。
+
 [Binance Portfolio Margin API](https://developers.binance.com/zh-CN/docs/catalog/advanced-trading-derivatives-trading-portfolio-margin/api/rest-api/account)
 
 

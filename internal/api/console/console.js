@@ -493,8 +493,15 @@ function editStrategy(parent, accounts, route) {
   mappings.value = Object.entries(previous?.symbols || {}).map(([source, target]) => source + "=" + target).join("\n");
   const budget = field(form, "仅使用保证金预算", input("checkbox"));
   budget.checked = previous?.margin_budget_only ?? true;
+  const orderLimit = field(form, "启用单笔金额上限", input("checkbox"));
+  orderLimit.checked = Boolean(previous?.max_order_notional);
   const maxOrder = field(form, "单笔名义金额上限（USDT）", input("text", previous?.max_order_notional || ""));
+  const positionLimit = field(form, "启用最大仓位限制", input("checkbox"));
+  positionLimit.checked = Boolean(previous?.max_position);
   const maxPosition = field(form, "仓位上限（基础币）", input("text", previous?.max_position || ""));
+  const pmHint = node("p", undefined, "wide-field meta");
+  pmHint.setAttribute("role", "status");
+  form.append(pmHint);
   const leverage = field(form, "交易所当前杠杆", input("number", previous?.leverage || "1"));
   leverage.min = "1";
   leverage.max = "125";
@@ -526,22 +533,37 @@ function editStrategy(parent, accounts, route) {
     accountHint.hidden = !accountHint.textContent;
     const remote = Boolean(selected && selected.environment !== "simulation");
     const perpetual = market.value === "usdt_perpetual";
-    const bybitLive = remote && perpetual && selected.exchange === "bybit" && selected.environment === "live";
+    const livePerpetual = perpetual && selected?.environment === "live";
+    const bybitLive = livePerpetual && selected.exchange === "bybit";
+    const binancePM = livePerpetual && selected.exchange === "binance" && selected.portfolio_margin === true;
+    // Keep the existing sizing mode when editing a legacy PM route with both limits on.
+    const legacyPM = previous?.Account === account.value && previous.Market === market.value &&
+      !previous.margin_budget_only && previous.max_order_notional && previous.max_position;
+    const pmBudget = binancePM && (!legacyPM || !orderLimit.checked || !positionLimit.checked);
     automatic.disabled = budget.disabled = !bybitLive;
     const explicit = remote && !(bybitLive && automatic.checked);
     const limits = remote && !(bybitLive && budget.checked);
     mappings.disabled = !explicit;
     mappings.required = explicit && enabled.checked;
-    maxOrder.disabled = !remote;
-    maxOrder.required = limits && enabled.checked;
-    maxPosition.disabled = !remote || !perpetual;
-    maxPosition.required = limits && perpetual && enabled.checked;
-    leverage.disabled = margin.disabled = !perpetual;
+    orderLimit.parentElement.hidden = orderLimit.disabled = !binancePM;
+    positionLimit.parentElement.hidden = positionLimit.disabled = !binancePM;
+    maxOrder.disabled = !remote || (binancePM && !orderLimit.checked);
+    maxOrder.required = binancePM ? orderLimit.checked : limits && enabled.checked;
+    maxPosition.disabled = !remote || !perpetual || (binancePM && !positionLimit.checked);
+    maxPosition.required = binancePM ? positionLimit.checked : limits && perpetual && enabled.checked;
+    pmHint.hidden = !pmBudget;
+    pmHint.textContent = pmBudget ? "开仓使用实时可用保证金的 95%。启用的上限仍会校验，超限拒单；保存后仅影响新接收的信号。" : "";
+    leverage.disabled = !perpetual;
+    margin.disabled = !perpetual || binancePM;
+    margin.parentElement.hidden = binancePM;
     leverage.required = perpetual && enabled.checked;
-    amount.disabled = mode.value === "signal_quantity";
+    mode.parentElement.hidden = mode.disabled = pmBudget;
+    amount.parentElement.hidden = pmBudget;
+    amount.disabled = pmBudget || mode.value === "signal_quantity";
     amount.required = !amount.disabled;
+    return {binancePM, pmBudget};
   }
-  for (const control of [mode, account, market, enabled, automatic, budget]) control.onchange = refreshFields;
+  for (const control of [mode, account, market, enabled, automatic, budget, orderLimit, positionLimit]) control.onchange = refreshFields;
   if (route && !previous.quantity_mode) mode.value = "signal_quantity";
   refreshFields();
   form.onsubmit = async event => {
@@ -551,11 +573,18 @@ function editStrategy(parent, accounts, route) {
       message("请先选择已启用的账户", true);
       return;
     }
-    if (enabled.checked && selected?.environment === "live" && !confirm("保存并启用实盘策略？")) return;
+    const {binancePM, pmBudget} = refreshFields();
     const bybitAutomatic = !automatic.disabled && automatic.checked;
-    const marginBudgetOnly = !budget.disabled && budget.checked;
-    if (enabled.checked && marginBudgetOnly && mode.value !== "balance_percent") {
+    const bybitBudget = !budget.disabled && budget.checked;
+    if (enabled.checked && bybitBudget && mode.value !== "balance_percent") {
       message("仅使用保证金预算时，开仓数量模式须为余额百分比", true);
+      return;
+    }
+    if (binancePM && [maxOrder, maxPosition].some(control => {
+      const value = control.value.trim();
+      return !control.disabled && (!/^[0-9]{1,30}(\.[0-9]{1,18})?$/.test(value) || !/[1-9]/.test(value));
+    })) {
+      message("已启用的风控上限须填写大于 0 的数字", true);
       return;
     }
     const symbols = Object.create(null);
@@ -569,12 +598,14 @@ function editStrategy(parent, accounts, route) {
         symbols[pair[0]] = pair[1];
       }
     }
+    if (enabled.checked && selected?.environment === "live" && !confirm("保存并启用实盘策略？")) return;
     const binding = {...previous, ID: previous?.ID || "primary", Account: account.value, Market: market.value,
-      quantity_mode: mode.value, quantity_value: amount.disabled ? "" : amount.value,
-      auto_bybit_symbol: bybitAutomatic, margin_budget_only: marginBudgetOnly, symbols,
+      quantity_mode: pmBudget ? "balance_percent" : mode.value,
+      quantity_value: pmBudget ? "95" : amount.disabled ? "" : amount.value,
+      auto_bybit_symbol: bybitAutomatic, margin_budget_only: bybitBudget || pmBudget, symbols,
       max_order_notional: maxOrder.disabled ? "" : maxOrder.value.trim(),
       max_position: maxPosition.disabled ? "" : maxPosition.value.trim(),
-      margin_mode: margin.disabled ? "" : margin.value,
+      margin_mode: binancePM ? "cross" : margin.disabled ? "" : margin.value,
       leverage: leverage.disabled ? 0 : Number(leverage.value)};
     submit.disabled = true;
     try {

@@ -345,12 +345,16 @@ components:
               market: {type: string, enum: [spot, usdt_perpetual]}
               quantity_mode: {type: string}
               quantity_value: {type: string}
-              max_order_notional: {type: string}
-              max_position: {type: string}
+              max_order_notional:
+                type: string
+                description: Positive order notional cap in USDT. In margin budget mode, omit to disable this cap.
+              max_position:
+                type: string
+                description: Positive perpetual position cap in base units. In margin budget mode, omit to disable this cap independently.
               margin_budget_only:
                 type: boolean
                 default: false
-                description: Bybit live USDT perpetual opt-in. Allows omitted notional and position caps, and requires percentage sizing to open.
+                description: Bybit or Binance Portfolio Margin live USDT perpetual opt-in. Allows each cap to be omitted independently and caps percentage-based openings at 95% of available margin. For the Binance PM console's default, set quantity_mode to balance_percent and quantity_value to "95".
               leverage: {type: integer, minimum: 0, maximum: 125}
               margin_mode: {type: string, enum: [cross, isolated]}
               auto_bybit_symbol:

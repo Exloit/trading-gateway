@@ -251,7 +251,7 @@ type leveragedVenue struct {
 }
 
 func (v *leveragedVenue) GetPosition(string) (exchange.Position, error) {
-	return exchange.Position{MarginMode: "cross", HedgeMode: true, Leverage: decimal.NewFromInt(20)}, nil
+	return exchange.Position{BaseQuantity: v.position, MarginMode: "cross", HedgeMode: true, Leverage: decimal.NewFromInt(20)}, nil
 }
 
 func TestRemoteLeverageCapIsOptional(t *testing.T) {
@@ -318,6 +318,56 @@ func TestMarginBudgetOnlyIsScopedToBybitLive(t *testing.T) {
 	req, err = bybitLive.prepare(venue, alert{Symbol: symbol, Action: "close_long", Type: "market"}, route, false)
 	if err != nil || !req.ReduceOnly || !req.Amount.Equal(venue.position) {
 		t.Fatalf("full close: request=%+v err=%v", req, err)
+	}
+}
+
+func TestBinancePortfolioMarginBudgetLimits(t *testing.T) {
+	const symbol = "HYPE/USDT:USDT"
+	w := NewLive(nil, "pm", "binance", true, true, nil)
+	venue := &leveragedVenue{}
+	open := alert{Symbol: symbol, Action: "open_long", Type: "market"}
+	unlimited := webhook.Binding{Market: "usdt_perpetual", Symbols: map[string]string{symbol: symbol},
+		QuantityMode: "balance_percent", QuantityValue: "95", Leverage: 20, MarginBudgetOnly: true}
+	for _, tc := range []struct {
+		name, order, position, wantErr string
+	}{
+		{name: "both off"},
+		{name: "order only passes", order: "19000"},
+		{name: "position only passes", position: "190"},
+		{name: "both on pass", order: "19000", position: "190"},
+		{name: "order only rejects", order: "18999", wantErr: "order is outside amount or notional limits"},
+		{name: "position only rejects", position: "189", wantErr: "maximum position exceeded"},
+		{name: "malformed enabled position rejected", position: "0", wantErr: "invalid position limit"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			route := unlimited
+			route.MaxOrderNotional, route.MaxPosition = tc.order, tc.position
+			req, err := w.prepare(venue, open, route, false)
+			if tc.wantErr != "" {
+				if err == nil || err.Error() != tc.wantErr {
+					t.Fatalf("want %q, got %v", tc.wantErr, err)
+				}
+				return
+			}
+			if err != nil || req.ReduceOnly || req.PositionSide != "LONG" || !req.Amount.Equal(decimal.NewFromInt(190)) {
+				t.Fatalf("95%% × 1000 USDT × 20 / 100: request=%+v err=%v", req, err)
+			}
+		})
+	}
+	venue.position = decimal.NewFromInt(30)
+	closePosition := alert{Symbol: symbol, Action: "close_long", Type: "market"}
+	req, err := w.prepare(venue, closePosition, unlimited, false)
+	if err != nil || !req.ReduceOnly || req.PositionSide != "LONG" || !req.Amount.Equal(venue.position) {
+		t.Fatalf("the opening budget must not change a full close: request=%+v err=%v", req, err)
+	}
+	for _, worker := range []*Worker{NewLive(nil, "um", "binance", true, false, nil), NewBinanceDemo(nil, "demo", true, nil)} {
+		if _, err := worker.prepare(venue, open, unlimited, false); err == nil {
+			t.Fatal("accepted the PM budget route outside live Portfolio Margin")
+		}
+	}
+	unlimited.MarginBudgetOnly = false
+	if _, err := w.prepare(venue, open, unlimited, false); err == nil {
+		t.Fatal("a legacy route without an explicit budget mode accepted missing limits")
 	}
 }
 

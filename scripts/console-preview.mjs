@@ -81,7 +81,8 @@ createServer((req, res) => {
       channels: flags.has("--empty") ? [] : ["demo-alerts"]});
     case "/api/v1/accounts": return send(list([
       {id: "sample-bybit", name: "Bybit 示例账户", exchange: "bybit", environment: "testnet", enabled: true},
-      {id: "sample-binance", name: "Binance 示例账户", exchange: "binance", environment: "demo", enabled: true}
+      {id: "sample-binance", name: "Binance 示例账户", exchange: "binance", environment: "demo", enabled: true},
+      {id: "sample-binance-pm", name: "Binance PM 示例账户", exchange: "binance", environment: "live", portfolio_margin: true, enabled: false}
     ]));
     case "/console-api/local-accounts": return send(list([
       {id: "sample-local", name: "本地模拟账户", exchange: "local", environment: "simulation", enabled: true}
