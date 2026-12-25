@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 
+	"trading-gateway/internal/security"
 	"trading-gateway/internal/webhook"
 )
 
@@ -27,7 +28,7 @@ func scanStrategy(s scanner) (strategyEntry, error) {
 	return entry, err
 }
 
-func putStrategy(db *sql.DB, adminDigest [32]byte, notificationDigests map[string][32]byte, update bool) http.HandlerFunc {
+func putStrategy(db *sql.DB, vault *security.Vault, adminDigest [32]byte, notificationDigests map[string][32]byte, update bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var input struct {
 			ID       string            `json:"id"`
@@ -66,6 +67,14 @@ func putStrategy(db *sql.DB, adminDigest [32]byte, notificationDigests map[strin
 			unavailable(w)
 			return
 		}
+		var encrypted []byte
+		if input.Secret != "" && vault != nil {
+			encrypted, err = vault.SealStrategySecret(input.ID, input.Secret)
+			if err != nil {
+				unavailable(w)
+				return
+			}
+		}
 		enabled := input.Enabled == nil || *input.Enabled
 		ctx := r.Context()
 		tx, err := db.BeginTx(ctx, nil)
@@ -80,11 +89,12 @@ WHERE a.enabled=0))`
 		var result sql.Result
 		if update {
 			result, err = tx.ExecContext(ctx, `UPDATE strategies
-SET enabled=?,bindings=?,secret_digest=CASE WHEN ? THEN ? ELSE secret_digest END,updated_at=CURRENT_TIMESTAMP
-WHERE id=? AND `+allowBinding, enabled, string(routes), input.Secret != "", digest[:], input.ID, enabled, string(routes))
+SET enabled=?,bindings=?,secret_digest=CASE WHEN ? THEN ? ELSE secret_digest END,
+    encrypted_webhook_secret=CASE WHEN ? THEN ? ELSE encrypted_webhook_secret END,updated_at=CURRENT_TIMESTAMP
+WHERE id=? AND `+allowBinding, enabled, string(routes), input.Secret != "", digest[:], input.Secret != "", encrypted, input.ID, enabled, string(routes))
 		} else {
-			result, err = tx.ExecContext(ctx, `INSERT INTO strategies (id,enabled,secret_digest,bindings)
-SELECT ?,?,?,? WHERE `+allowBinding+` ON CONFLICT(id) DO NOTHING`, input.ID, enabled, digest[:], string(routes), enabled, string(routes))
+			result, err = tx.ExecContext(ctx, `INSERT INTO strategies (id,enabled,secret_digest,bindings,encrypted_webhook_secret)
+SELECT ?,?,?,?,? WHERE `+allowBinding+` ON CONFLICT(id) DO NOTHING`, input.ID, enabled, digest[:], string(routes), encrypted, enabled, string(routes))
 		}
 		if err != nil {
 			unavailable(w)

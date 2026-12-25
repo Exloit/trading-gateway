@@ -28,7 +28,7 @@ func TestNotificationDoesNotCreateExecutionTasks(t *testing.T) {
 	const tradeSecret = "trading-strategy-fixture-secret-00"
 	if err := Seed(ctx, db, map[string]Strategy{
 		"trade": {Secret: tradeSecret, Bindings: []Binding{{ID: "venue", Account: "account", Market: "usdt_perpetual"}}},
-	}); err != nil {
+	}, nil); err != nil {
 		t.Fatal(err)
 	}
 	now := time.Now().UTC()

@@ -12,3 +12,5 @@
 - Binance、Bybit 和 OKX 只读现货资产展示已完成构建和隔离/生产验收并上线。Binance 实盘和 OKX Demo 钱包可在后续有对应启用账户时补做独立只读比对。
 - 飞书名称别名兼容已实现，待 Actions 回归及发布验收。上线前保留生产配置的精确别名，无需为本次源码提交清理。
 - Binance PM 策略风控开关待 GitHub Actions 构建，使用模拟交易所验证 Webhook 到订单准备，再单独确认生产部署与账户启用。
+- Webhook 密钥按用途和交易环境共享的设计已确认（[ADR 0006](decisions/0006-webhook-secret-scopes.md)）。通知频道同类复用和现有生产密钥的迁移仍待单独安排。
+- 策略列表复制 Secret 已开发（[ADR 0007](decisions/0007-console-copy-strategy-secret.md)），待 Actions 构建、升级迁移和 HTTPS 管理台验收。

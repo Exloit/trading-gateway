@@ -31,7 +31,7 @@ func TestOrderRecoveryQueuesLatestRejectionOnlyOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	const secret = "recovery-test-fixture-secret-at-least-32"
-	if err := webhook.Seed(ctx, db, map[string]webhook.Strategy{"example": {Secret: secret, Bindings: []webhook.Binding{{ID: "b", Account: "local", Market: "spot"}}}}); err != nil {
+	if err := webhook.Seed(ctx, db, map[string]webhook.Strategy{"example": {Secret: secret, Bindings: []webhook.Binding{{ID: "b", Account: "local", Market: "spot"}}}}, nil); err != nil {
 		t.Fatal(err)
 	}
 	now := time.Now().UTC()

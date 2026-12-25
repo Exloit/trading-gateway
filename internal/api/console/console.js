@@ -100,20 +100,27 @@ async function api(path, body, method = "GET") {
     session = null;
     renderLogin("会话已失效，请重新登录");
   }
-  if (!reply.ok) throw new Error({
-    invalid_credentials: "用户名或密码有误",
-    login_rate_limited: "尝试次数过多，请稍后重试",
-    login_busy: "登录繁忙，请稍后重试",
-    strategy_account_disabled: "绑定的交易账户已停用，请先启用账户，或将策略保存为停用",
-    account_has_active_tasks: "账户还有正在执行或核对的订单任务，请稍后重试",
-    account_worker_not_configured: "这个实盘账户尚未配置交易执行进程",
-    account_not_found: "交易账户不存在",
-    invalid_recovery_order: "请选择有效的订单类型。限价单需要填写正数价格，反转信号仅支持市价。",
-    recovery_changed: "信号或策略状态已变化，请刷新页面后查看",
-    recovery_rejected: "补单未入队，请刷新并查看最新状态",
-    invalid_password: "密码须为 12–72 字节",
-    admin_change_rejected: "无法执行该操作，系统须保留至少一个启用的管理员"
-  }[data.code] || data.code || ("HTTP " + reply.status));
+  if (!reply.ok) {
+    const error = new Error({
+      invalid_credentials: "用户名或密码有误",
+      login_rate_limited: "尝试次数过多，请稍后重试",
+      login_busy: "登录繁忙，请稍后重试",
+      strategy_account_disabled: "绑定的交易账户已停用，请先启用账户，或将策略保存为停用",
+      account_has_active_tasks: "账户还有正在执行或核对的订单任务，请稍后重试",
+      account_worker_not_configured: "这个实盘账户尚未配置交易执行进程",
+      account_not_found: "交易账户不存在",
+      invalid_recovery_order: "请选择有效的订单类型。限价单需要填写正数价格，反转信号仅支持市价。",
+      recovery_changed: "信号或策略状态已变化，请刷新页面后查看",
+      recovery_rejected: "补单未入队，请刷新并查看最新状态",
+      invalid_password: "密码须为 12–72 字节",
+      admin_change_rejected: "无法执行该操作，系统须保留至少一个启用的管理员",
+      master_key_unavailable: "网关未配置主密钥，无法执行此操作",
+      strategy_secret_not_saved: "此策略尚未保存可复制的 Secret",
+      strategy_secret_mismatch: "与该策略当前的 Secret 不匹配，没有修改任何配置"
+    }[data.code] || data.code || ("HTTP " + reply.status));
+    error.code = data.code;
+    throw error;
+  }
   return data;
 }
 
@@ -436,6 +443,71 @@ async function copy(text) {
   message("已复制");
 }
 
+async function copyStrategySecret(id, original) {
+  if (!navigator.clipboard) throw new Error("剪贴板不可用，请通过 HTTPS 或本机管理台访问");
+  const path = "/console-api/strategies/" + encodeURIComponent(id) + "/copy-secret";
+  const text = api(path, original === undefined ? undefined : {secret: original}, "POST").then(data => data.secret);
+  try {
+    if (typeof ClipboardItem === "function" && navigator.clipboard.write) {
+      // Start the write during the click event, even while the authenticated response is pending.
+      const item = text.then(secret => new Blob([secret], {type: "text/plain"}));
+      item.catch(() => {});
+      await navigator.clipboard.write([new ClipboardItem({"text/plain": item})]);
+    } else {
+      await navigator.clipboard.writeText(await text);
+    }
+  } catch {
+    await text; // Prefer the server's error (such as a missing copy) if the request failed.
+    throw new Error("无法写入剪贴板，请允许浏览器复制后重试");
+  }
+  message("已复制 Secret");
+}
+
+function restoreStrategySecret(id, trigger) {
+  const dialog = node("dialog", undefined, "console-dialog");
+  dialog.setAttribute("aria-labelledby", "restore-strategy-secret-title");
+  const title = node("h2", "补录原 Secret");
+  title.id = "restore-strategy-secret-title";
+  const form = node("form");
+  form.append(node("p", "策略 " + id + " 尚无可复制的 Secret。输入 TradingView 正在使用的原值，验证通过后才保存，不会轮换密钥或修改路由。"));
+  const original = field(form, "当前 Webhook Secret", input("password"));
+  original.required = true;
+  original.minLength = 32;
+  original.maxLength = 1024;
+  original.autocomplete = "off";
+  const error = node("p");
+  error.setAttribute("role", "alert");
+  const controls = node("div", undefined, "actions");
+  const submit = node("button", "验证并复制", "primary");
+  submit.type = "submit";
+  controls.append(button("取消", () => dialog.close()), submit);
+  form.append(error, controls);
+  form.onsubmit = async event => {
+    event.preventDefault();
+    error.textContent = "";
+    submit.disabled = true;
+    const value = original.value;
+    original.value = "";
+    try {
+      await copyStrategySecret(id, value);
+      dialog.close();
+    } catch (err) {
+      error.textContent = err.message;
+      original.focus();
+    } finally {
+      submit.disabled = false;
+    }
+  };
+  dialog.append(title, form);
+  dialog.addEventListener("close", () => {
+    original.value = "";
+    dialog.remove();
+    trigger.focus();
+  }, {once: true});
+  content.append(dialog);
+  dialog.showModal();
+}
+
 async function strategies(parent) {
   const [routes, items] = await Promise.all([all("/api/v1/strategies"), accountsList()]);
   const origin = baseURL(parent);
@@ -447,8 +519,16 @@ async function strategies(parent) {
   const inactiveAccounts = new Set(items.filter(account => !account.enabled).map(account => account.id));
   table(parent, ["策略 ID", "账户", "市场", "状态", "操作"], routes.map(route => {
     const controls = node("div", undefined, "actions");
+    const copySecret = button("复制 Secret", async () => {
+      try {
+        await copyStrategySecret(route.id);
+      } catch (err) {
+        if (err.code !== "strategy_secret_not_saved") throw err;
+        restoreStrategySecret(route.id, copySecret);
+      }
+    });
     controls.append(button("复制 Webhook URL", () => copy(origin() + webhookPath(route.id))),
-      button("编辑", () => editStrategy(editor, items, route)));
+      copySecret, button("编辑", () => editStrategy(editor, items, route)));
     const hasInactiveAccount = route.bindings.some(binding => inactiveAccounts.has(binding.Account));
     const status = node("div");
     status.append(route.enabled ? badge("启用", "good") : badge("停用"));
@@ -615,7 +695,7 @@ function editStrategy(parent, accounts, route) {
       await render();
       if (saved) {
         const box = node("div", undefined, "panel");
-        box.append(node("p", "请现在保存此 Secret，离开页面后无法再次查看。"), button("复制已保存的 Secret", () => copy(saved)));
+        box.append(node("p", "请妥善保存此 Secret；网关配置主密钥后，也可使用策略列表中的复制操作。"), button("复制已保存的 Secret", () => copy(saved)));
         content.prepend(box);
       }
       message("策略已保存");
@@ -633,7 +713,7 @@ function recoveryButton(candidate, parent) {
   else if (!candidate.quantity_percent && candidate.open_budget_cap) sizing += "，开仓最多 " + candidate.open_budget_cap + "%";
   const details = [candidate.strategy, candidate.account, candidate.symbol, candidate.action, sizing].join(" · ");
   const trigger = button("补下单", () => {
-    const dialog = node("dialog", undefined, "recovery-dialog");
+    const dialog = node("dialog", undefined, "console-dialog");
     dialog.setAttribute("aria-labelledby", "recovery-title");
     const heading = node("h2", "确认补下单");
     heading.id = "recovery-title";
@@ -921,7 +1001,8 @@ async function administration(parent) {
   }), "暂无管理员", "管理员列表");
   const actions = {admin_create: "新建管理员", admin_reset: "重置密码", admin_enable: "启用管理员",
     admin_disable: "停用管理员", account_enable: "启用交易账户", account_disable: "停用交易账户", strategy_create: "新建策略", strategy_update: "修改策略",
-    strategy_update_and_rotate_secret: "修改策略及轮换 Secret"};
+    strategy_update_and_rotate_secret: "修改策略并保存 Secret", strategy_secret_read: "读取策略 Secret",
+    strategy_secret_restore: "补录并读取策略 Secret"};
   parent.append(node("h2", "最近操作记录"));
   table(parent, ["时间（UTC）", "操作者", "操作", "对象", "结果"], records.reverse().map(record => [
     record.created_at, record.actor, actions[record.operation] || record.operation, record.target,

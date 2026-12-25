@@ -191,13 +191,13 @@ summary { cursor: pointer; font-size: .89rem; font-weight: 650; }
 details { border-top: 1px solid var(--line); padding-top: 10px; margin-top: 10px; }
 pre { margin: 8px 0 0; padding: 10px 12px; border-radius: 8px; background: var(--band); color: var(--ink); font: .82rem/1.55 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
 
-.recovery-dialog { max-width: min(31rem, calc(100% - 32px)); padding: 21px; color: var(--ink); background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--round); box-shadow: 0 20px 50px rgb(0 0 0 / 45%); overflow-wrap: anywhere; }
-.recovery-dialog::backdrop { background: rgb(4 8 12 / 77%); }
-.recovery-dialog h2 { margin: 0; }
-.recovery-dialog form { display: grid; gap: 10px; }
-.recovery-dialog .actions { justify-content: flex-end; }
-.recovery-dialog [role="alert"] { color: var(--bad); margin: 0; }
-.recovery-dialog [role="alert"]:empty { display: none; }
+.console-dialog { max-width: min(31rem, calc(100% - 32px)); padding: 21px; color: var(--ink); background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--round); box-shadow: 0 20px 50px rgb(0 0 0 / 45%); overflow-wrap: anywhere; }
+.console-dialog::backdrop { background: rgb(4 8 12 / 77%); }
+.console-dialog h2 { margin: 0; }
+.console-dialog form { display: grid; gap: 10px; }
+.console-dialog .actions { justify-content: flex-end; }
+.console-dialog [role="alert"] { color: var(--bad); margin: 0; }
+.console-dialog [role="alert"]:empty { display: none; }
 
 .login-intro { display: none; }
 body[data-view="login"] .workspace { display: grid; align-content: center; }

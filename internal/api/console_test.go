@@ -19,7 +19,7 @@ func TestConsoleBoundary(t *testing.T) {
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})
-	handler := Console(admin, nil, "private", nil)
+	handler := Console(admin, nil, "private", nil, nil)
 	for _, test := range []struct {
 		method, host, path, origin, marker string
 		status                             int
@@ -62,7 +62,7 @@ VALUES (1,'notify:market','first','{"symbol":"SOLUSDT"}',1000,2000),
 			t.Fatal(err)
 		}
 	}
-	handler := Console(http.NewServeMux(), db, "private", nil)
+	handler := Console(http.NewServeMux(), db, "private", nil, nil)
 	query := func(path string, target any) {
 		t.Helper()
 		request := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:8081"+path, nil)

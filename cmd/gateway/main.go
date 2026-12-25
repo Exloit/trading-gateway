@@ -88,7 +88,14 @@ func run(ctx context.Context, logger *slog.Logger, backup, initAdmin string) err
 	if err := simulation.Initialize(ctx, db, cfg.SimulatedAccounts); err != nil {
 		return fmt.Errorf("initialize simulator: %w", err)
 	}
-	if err := webhook.Seed(ctx, db, strategies); err != nil {
+	var vault *security.Vault
+	if key := os.Getenv("TG_MASTER_KEY"); key != "" {
+		vault, err = security.NewVault(key)
+		if err != nil {
+			return err
+		}
+	}
+	if err := webhook.Seed(ctx, db, strategies, vault); err != nil {
 		return fmt.Errorf("seed strategies: %w", err)
 	}
 	mux := http.NewServeMux()
@@ -109,13 +116,6 @@ func run(ctx context.Context, logger *slog.Logger, backup, initAdmin string) err
 			return err
 		}
 		mux.Handle("POST /api/v1/notify/{channel_id}", wrapWebhook(notifications))
-	}
-	var vault *security.Vault
-	if key := os.Getenv("TG_MASTER_KEY"); key != "" {
-		vault, err = security.NewVault(key)
-		if err != nil {
-			return err
-		}
 	}
 	var exchangeWorkers, positionWorkers []*testnet.Worker
 	var positionSources []api.PositionSnapshotSource
@@ -332,14 +332,14 @@ func run(ctx context.Context, logger *slog.Logger, backup, initAdmin string) err
 		if cfg.AdminToken == "" {
 			return errors.New("console requires the gateway admin token")
 		}
-		handler := api.Console(mux, db, cfg.AdminToken, cfg.NotificationDigests)
+		handler := api.Console(mux, db, cfg.AdminToken, cfg.NotificationDigests, vault)
 		if origin := os.Getenv("TG_CONSOLE_ORIGIN"); origin != "" {
 			var recovery *api.OrderRecovery
 			if requestLog != nil {
 				recovery = &api.OrderRecovery{DB: db, LogDir: filepath.Join(filepath.Dir(path), "webhook-requests"),
 					Window: cfg.SignalWindow(), Webhook: mux}
 			}
-			handler, err = api.WebConsole(mux, db, cfg.AdminToken, cfg.NotificationDigests, origin, recovery)
+			handler, err = api.WebConsole(mux, db, cfg.AdminToken, cfg.NotificationDigests, vault, origin, recovery)
 			if err != nil {
 				return err
 			}

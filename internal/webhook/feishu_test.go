@@ -74,7 +74,7 @@ func TestFeishuOutboxDeduplicatesAndRetries(t *testing.T) {
 	const secret = "feishu-webhook-fixture-secret-00000"
 	if err := Seed(ctx, db, map[string]Strategy{
 		"btc": {Secret: secret, Bindings: []Binding{{ID: "spot", Account: "spot", Market: "spot"}}},
-	}); err != nil {
+	}, nil); err != nil {
 		t.Fatal(err)
 	}
 	now := time.Now().UTC()

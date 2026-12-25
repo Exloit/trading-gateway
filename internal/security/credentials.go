@@ -37,6 +37,17 @@ func (v *Vault) Seal(account string, data []byte) ([]byte, error) {
 	return v.aead.Seal(nonce, nonce, data, []byte(account)), nil
 }
 
+// Strategy Secrets use a separate associated-data namespace from exchange accounts.
+func (v *Vault) SealStrategySecret(strategy, secret string) ([]byte, error) {
+	plaintext := []byte(secret)
+	defer clear(plaintext)
+	return v.Seal("strategy-webhook:"+strategy, plaintext)
+}
+
+func (v *Vault) OpenStrategySecret(strategy string, encrypted []byte) ([]byte, error) {
+	return v.Open("strategy-webhook:"+strategy, encrypted)
+}
+
 func (v *Vault) Open(account string, data []byte) ([]byte, error) {
 	size := v.aead.NonceSize()
 	if len(data) < size+v.aead.Overhead() {

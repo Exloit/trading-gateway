@@ -24,7 +24,8 @@ async function withPreview(browser, flags, viewport, check) {
     const failures = [];
     page.on("pageerror", error => failures.push(error.message));
     page.on("console", message => {
-      if (message.type() === "error" && !message.text().includes("status of 405")) failures.push(message.text());
+      const expectedMissingSecret = message.location().url.endsWith("/copy-secret") && message.text().includes("status of 409");
+      if (message.type() === "error" && !message.text().includes("status of 405") && !expectedMissingSecret) failures.push(message.text());
     });
     await page.route("**/*", async route => {
       if (route.request().url().startsWith(url)) return route.continue();
@@ -107,7 +108,40 @@ async function withPreview(browser, flags, viewport, check) {
       await text(page, "暂时无法读取现货资产账户列表。");
       await text(page, "暂时无法确认当前现货资产");
       await visible(okx.getByRole("cell", {name: "ETH/USDT:USDT", exact: true}));
+      await page.context().grantPermissions(["clipboard-read", "clipboard-write"], {origin: new URL(url).origin});
+      const fixtureSecret = "strategy-secret-browser-fixture-not-real";
+      let hasCopy = false;
+      let secretRequests = 0;
+      await page.route(url + "console-api/strategies/demo-breakout/copy-secret", async route => {
+        secretRequests++;
+        assert.equal(route.request().method(), "POST");
+        assert.equal(route.request().headers()["x-csrf-token"], "preview-only");
+        const body = route.request().postDataJSON();
+        if (body) {
+          assert.deepEqual(body, {secret: fixtureSecret});
+          hasCopy = true;
+        }
+        if (!hasCopy) return route.fulfill({status: 409, json: {code: "strategy_secret_not_saved"}});
+        return route.fulfill({json: {secret: fixtureSecret}});
+      });
       await go(page, "strategies");
+      await visible(button(page, "复制 Secret"));
+      assert.equal(secretRequests, 0);
+      await button(page, "复制 Secret").click();
+      const restore = page.getByRole("dialog", {name: "补录原 Secret"});
+      await visible(restore);
+      const original = restore.getByLabel("当前 Webhook Secret");
+      assert.equal(await original.getAttribute("type"), "password");
+      await original.fill(fixtureSecret);
+      await button(page, "验证并复制").click();
+      await text(page, "已复制 Secret");
+      assert.equal(await page.evaluate(() => navigator.clipboard.readText()), fixtureSecret);
+      assert.equal(await page.getByText(fixtureSecret, {exact: true}).count(), 0);
+      await page.evaluate(() => navigator.clipboard.writeText(""));
+      await button(page, "复制 Secret").click();
+      await page.waitForFunction(async expected => await navigator.clipboard.readText() === expected, fixtureSecret);
+      assert.equal(secretRequests, 3);
+      await page.evaluate(() => navigator.clipboard.writeText(""));
       await button(page, "编辑").click();
       await heading(page, "编辑策略 · demo-breakout");
       await button(page, "取消编辑").click();
