@@ -15,3 +15,4 @@
 - Webhook 密钥按用途和交易环境共享的设计已确认（[ADR 0006](decisions/0006-webhook-secret-scopes.md)）。通知频道同类复用和现有生产密钥的迁移仍待单独安排。
 - 策略列表复制 Secret 已开发（[ADR 0007](decisions/0007-console-copy-strategy-secret.md)），待 Actions 构建、升级迁移和 HTTPS 管理台验收。
 - 持仓页测试账户筛选已通过桌面、手机、隔离版网关和生产验收，已上线。
+- 现货钱包签名器留存修复已通过 Actions 构建、隔离回归及堆／协程对照；待确认部署。上线后可按分钟采样进程 Go 堆映射与钱包轮询就绪状态。
