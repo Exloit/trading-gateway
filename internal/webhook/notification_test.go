@@ -28,7 +28,7 @@ func TestNotificationDoesNotCreateExecutionTasks(t *testing.T) {
 	const tradeSecret = "trading-strategy-fixture-secret-00"
 	if err := Seed(ctx, db, map[string]Strategy{
 		"trade": {Secret: tradeSecret, Bindings: []Binding{{ID: "venue", Account: "account", Market: "usdt_perpetual"}}},
-	}); err != nil {
+	}, nil); err != nil {
 		t.Fatal(err)
 	}
 	now := time.Now().UTC()
@@ -40,7 +40,7 @@ func TestNotificationDoesNotCreateExecutionTasks(t *testing.T) {
 		t.Fatal(err)
 	}
 	send := func(secret string, addAction bool, want int) {
-		body := map[string]string{"secret": secret, "title": "open_long", "symbol": "SSE:600000",
+		body := map[string]string{"secret": secret, "title": "open_long", "symbol": "HKEX_DLY:700",
 			"message": "Price crossed", "timestamp": now.Format(time.RFC3339Nano)}
 		if addAction {
 			body["action"] = "open_long"
@@ -71,14 +71,15 @@ func TestNotificationDoesNotCreateExecutionTasks(t *testing.T) {
 			t.Error(err)
 		}
 		msg := envelope.Content["text"]
-		if !strings.Contains(msg, "TradingView 普通告警") || !strings.Contains(msg, "预期名称") ||
-			!strings.Contains(msg, "open_long") || strings.Contains(msg, notificationSecret) {
+		if !strings.Contains(msg, "TradingView 普通告警") || !strings.Contains(msg, "品种名称：预期名称") ||
+			!strings.Contains(msg, "标的：HKEX_DLY:700") || !strings.Contains(msg, "open_long") ||
+			strings.Contains(msg, notificationSecret) {
 			t.Error("unexpected notification format")
 		}
 		_, _ = w.Write([]byte(`{"code":0}`))
 	}))
 	defer mock.Close()
-	sender := FeishuSender{db: db, url: mock.URL, client: mock.Client(), symbolNames: map[string]string{"SSE:600000": "预期名称"}}
+	sender := FeishuSender{db: db, url: mock.URL, client: mock.Client(), symbolNames: map[string]string{"HKEX:00700": "预期名称"}}
 	if err := sender.Tick(ctx, now); err != nil {
 		t.Fatal(err)
 	}

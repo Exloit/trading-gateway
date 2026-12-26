@@ -413,7 +413,7 @@ TradingView 的策略标识与实际交易账户解耦。
 
 ### 7.1 Webhook 安全
 
-- 使用高强度独立 Secret。
+- 使用高强度 Webhook Secret，按交易／通知用途及实盘／测试环境隔离；同一用途和环境内可复用，不要求每条策略使用独立密钥。策略或频道按 URL ID 路由，公网通知也须鉴权。详见 [ADR 0006](decisions/0006-webhook-secret-scopes.md)。
 - 使用常量时间比较验证 Secret。
 - 校验信号时间窗口。
 - 限制请求体大小。

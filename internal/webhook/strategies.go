@@ -9,6 +9,7 @@ import (
 	"fmt"
 
 	"trading-gateway/internal/executor"
+	"trading-gateway/internal/security"
 )
 
 func ValidateStrategy(id string, secret string, bindings []Binding, keepSecret bool) error {
@@ -69,8 +70,9 @@ func ValidateStrategy(id string, secret string, bindings []Binding, keepSecret b
 	return nil
 }
 
-// Seed inserts configured strategies only on first creation. Management updates persist across restart.
-func Seed(ctx context.Context, db *sql.DB, strategies map[string]Strategy) error {
+// Seed inserts configured strategies on first creation. For existing strategies it only
+// backfills missing ciphertext when the configured Secret still matches the stored digest.
+func Seed(ctx context.Context, db *sql.DB, strategies map[string]Strategy, vault *security.Vault) error {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -85,8 +87,17 @@ func Seed(ctx context.Context, db *sql.DB, strategies map[string]Strategy) error
 			return err
 		}
 		digest := sha256.Sum256([]byte(strategy.Secret))
-		if _, err := tx.ExecContext(ctx, `INSERT INTO strategies (id,enabled,secret_digest,bindings)
-    VALUES (?,1,?,?) ON CONFLICT(id) DO NOTHING`, id, digest[:], string(routes)); err != nil {
+		var encrypted []byte
+		if vault != nil {
+			encrypted, err = vault.SealStrategySecret(id, strategy.Secret)
+			if err != nil {
+				return fmt.Errorf("encrypt configured strategy %q: %w", id, err)
+			}
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO strategies (id,enabled,secret_digest,bindings,encrypted_webhook_secret)
+VALUES (?,1,?,?,?) ON CONFLICT(id) DO UPDATE SET encrypted_webhook_secret=excluded.encrypted_webhook_secret
+WHERE excluded.encrypted_webhook_secret IS NOT NULL AND strategies.encrypted_webhook_secret IS NULL
+AND strategies.secret_digest=excluded.secret_digest`, id, digest[:], string(routes), encrypted); err != nil {
 			return err
 		}
 	}

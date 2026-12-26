@@ -100,20 +100,27 @@ async function api(path, body, method = "GET") {
     session = null;
     renderLogin("会话已失效，请重新登录");
   }
-  if (!reply.ok) throw new Error({
-    invalid_credentials: "用户名或密码有误",
-    login_rate_limited: "尝试次数过多，请稍后重试",
-    login_busy: "登录繁忙，请稍后重试",
-    strategy_account_disabled: "绑定的交易账户已停用，请先启用账户，或将策略保存为停用",
-    account_has_active_tasks: "账户还有正在执行或核对的订单任务，请稍后重试",
-    account_worker_not_configured: "这个实盘账户尚未配置交易执行进程",
-    account_not_found: "交易账户不存在",
-    invalid_recovery_order: "请选择有效的订单类型。限价单需要填写正数价格，反转信号仅支持市价。",
-    recovery_changed: "信号或策略状态已变化，请刷新页面后查看",
-    recovery_rejected: "补单未入队，请刷新并查看最新状态",
-    invalid_password: "密码须为 12–72 字节",
-    admin_change_rejected: "无法执行该操作，系统须保留至少一个启用的管理员"
-  }[data.code] || data.code || ("HTTP " + reply.status));
+  if (!reply.ok) {
+    const error = new Error({
+      invalid_credentials: "用户名或密码有误",
+      login_rate_limited: "尝试次数过多，请稍后重试",
+      login_busy: "登录繁忙，请稍后重试",
+      strategy_account_disabled: "绑定的交易账户已停用，请先启用账户，或将策略保存为停用",
+      account_has_active_tasks: "账户还有正在执行或核对的订单任务，请稍后重试",
+      account_worker_not_configured: "这个实盘账户尚未配置交易执行进程",
+      account_not_found: "交易账户不存在",
+      invalid_recovery_order: "请选择有效的订单类型。限价单需要填写正数价格，反转信号仅支持市价。",
+      recovery_changed: "信号或策略状态已变化，请刷新页面后查看",
+      recovery_rejected: "补单未入队，请刷新并查看最新状态",
+      invalid_password: "密码须为 12–72 字节",
+      admin_change_rejected: "无法执行该操作，系统须保留至少一个启用的管理员",
+      master_key_unavailable: "网关未配置主密钥，无法执行此操作",
+      strategy_secret_not_saved: "此策略尚未保存可复制的 Secret",
+      strategy_secret_mismatch: "与该策略当前的 Secret 不匹配，没有修改任何配置"
+    }[data.code] || data.code || ("HTTP " + reply.status));
+    error.code = data.code;
+    throw error;
+  }
   return data;
 }
 
@@ -309,9 +316,35 @@ async function positions(parent) {
   const marginModes = {cross: "全仓", isolated: "逐仓", portfolio: "组合保证金"};
   const num = title => [title, "align-end keep-value"];
   refresh.prepend(icon("refresh"));
-  actions.append(refresh, node("p", "USDT 估值参考公开现货价格，不代表账户权益或盈亏。", "meta positions-note"));
-  parent.append(actions, accountGroups);
+  actions.append(refresh);
+  const hideTest = field(actions, "隐藏测试账户（Demo / Testnet）", input("checkbox"));
+  const filterKey = "positions-hide-test-accounts";
+  try { hideTest.checked = localStorage.getItem(filterKey) === "1"; } catch {}
+  const filterStatus = node("span", undefined, "meta positions-note");
+  filterStatus.setAttribute("role", "status");
+  filterStatus.hidden = true;
+  actions.append(filterStatus, node("p", "USDT 估值参考公开现货价格，不代表账户权益或盈亏。", "meta positions-note"));
+  const filteredEmpty = emptyState("隐藏测试账户后，没有可显示的账户");
+  filteredEmpty.hidden = true;
+  hideTest.onchange = () => {
+    try { localStorage.setItem(filterKey, hideTest.checked ? "1" : "0"); } catch {}
+    applyFilter();
+  };
+  parent.append(actions, accountGroups, filteredEmpty);
   await load();
+
+  function applyFilter() {
+    const groups = accountGroups.querySelectorAll(":scope > .surface[data-environment]");
+    let hidden = 0;
+    for (const group of groups) {
+      const environment = group.dataset.environment;
+      group.hidden = hideTest.checked && (environment === "demo" || environment === "testnet");
+      if (group.hidden) hidden++;
+    }
+    filterStatus.hidden = !hideTest.checked || groups.length === 0;
+    filterStatus.textContent = "已隐藏 " + hidden + " 个测试账户";
+    filteredEmpty.hidden = hidden === 0 || hidden < groups.length;
+  }
 
   function snapshotSection(group, title, snapshot, emptySnapshot, source) {
     const section = node("section", undefined, "positions-section");
@@ -398,6 +431,7 @@ async function positions(parent) {
     for (const [key, {account, perpetual, spot}] of merged) {
       const name = [exchangeName(account.exchange), account.account_id].join(" · ");
       const [group, header] = surface(name);
+      group.dataset.environment = account.environment;
       const heading = header.querySelector("h2");
       heading.append(state(account.environment));
       if (perpetual?.read_only || spot?.read_only) heading.append(badge("仅查询", "quiet"));
@@ -406,6 +440,7 @@ async function positions(parent) {
       groups.append(group);
     }
     accountGroups.replaceChildren(groups);
+    applyFilter();
   }
 }
 
@@ -436,6 +471,71 @@ async function copy(text) {
   message("已复制");
 }
 
+async function copyStrategySecret(id, original) {
+  if (!navigator.clipboard) throw new Error("剪贴板不可用，请通过 HTTPS 或本机管理台访问");
+  const path = "/console-api/strategies/" + encodeURIComponent(id) + "/copy-secret";
+  const text = api(path, original === undefined ? undefined : {secret: original}, "POST").then(data => data.secret);
+  try {
+    if (typeof ClipboardItem === "function" && navigator.clipboard.write) {
+      // Start the write during the click event, even while the authenticated response is pending.
+      const item = text.then(secret => new Blob([secret], {type: "text/plain"}));
+      item.catch(() => {});
+      await navigator.clipboard.write([new ClipboardItem({"text/plain": item})]);
+    } else {
+      await navigator.clipboard.writeText(await text);
+    }
+  } catch {
+    await text; // Prefer the server's error (such as a missing copy) if the request failed.
+    throw new Error("无法写入剪贴板，请允许浏览器复制后重试");
+  }
+  message("已复制 Secret");
+}
+
+function restoreStrategySecret(id, trigger) {
+  const dialog = node("dialog", undefined, "console-dialog");
+  dialog.setAttribute("aria-labelledby", "restore-strategy-secret-title");
+  const title = node("h2", "补录原 Secret");
+  title.id = "restore-strategy-secret-title";
+  const form = node("form");
+  form.append(node("p", "策略 " + id + " 尚无可复制的 Secret。输入 TradingView 正在使用的原值，验证通过后才保存，不会轮换密钥或修改路由。"));
+  const original = field(form, "当前 Webhook Secret", input("password"));
+  original.required = true;
+  original.minLength = 32;
+  original.maxLength = 1024;
+  original.autocomplete = "off";
+  const error = node("p");
+  error.setAttribute("role", "alert");
+  const controls = node("div", undefined, "actions");
+  const submit = node("button", "验证并复制", "primary");
+  submit.type = "submit";
+  controls.append(button("取消", () => dialog.close()), submit);
+  form.append(error, controls);
+  form.onsubmit = async event => {
+    event.preventDefault();
+    error.textContent = "";
+    submit.disabled = true;
+    const value = original.value;
+    original.value = "";
+    try {
+      await copyStrategySecret(id, value);
+      dialog.close();
+    } catch (err) {
+      error.textContent = err.message;
+      original.focus();
+    } finally {
+      submit.disabled = false;
+    }
+  };
+  dialog.append(title, form);
+  dialog.addEventListener("close", () => {
+    original.value = "";
+    dialog.remove();
+    trigger.focus();
+  }, {once: true});
+  content.append(dialog);
+  dialog.showModal();
+}
+
 async function strategies(parent) {
   const [routes, items] = await Promise.all([all("/api/v1/strategies"), accountsList()]);
   const origin = baseURL(parent);
@@ -447,8 +547,16 @@ async function strategies(parent) {
   const inactiveAccounts = new Set(items.filter(account => !account.enabled).map(account => account.id));
   table(parent, ["策略 ID", "账户", "市场", "状态", "操作"], routes.map(route => {
     const controls = node("div", undefined, "actions");
+    const copySecret = button("复制 Secret", async () => {
+      try {
+        await copyStrategySecret(route.id);
+      } catch (err) {
+        if (err.code !== "strategy_secret_not_saved") throw err;
+        restoreStrategySecret(route.id, copySecret);
+      }
+    });
     controls.append(button("复制 Webhook URL", () => copy(origin() + webhookPath(route.id))),
-      button("编辑", () => editStrategy(editor, items, route)));
+      copySecret, button("编辑", () => editStrategy(editor, items, route)));
     const hasInactiveAccount = route.bindings.some(binding => inactiveAccounts.has(binding.Account));
     const status = node("div");
     status.append(route.enabled ? badge("启用", "good") : badge("停用"));
@@ -493,8 +601,15 @@ function editStrategy(parent, accounts, route) {
   mappings.value = Object.entries(previous?.symbols || {}).map(([source, target]) => source + "=" + target).join("\n");
   const budget = field(form, "仅使用保证金预算", input("checkbox"));
   budget.checked = previous?.margin_budget_only ?? true;
+  const orderLimit = field(form, "启用单笔金额上限", input("checkbox"));
+  orderLimit.checked = Boolean(previous?.max_order_notional);
   const maxOrder = field(form, "单笔名义金额上限（USDT）", input("text", previous?.max_order_notional || ""));
+  const positionLimit = field(form, "启用最大仓位限制", input("checkbox"));
+  positionLimit.checked = Boolean(previous?.max_position);
   const maxPosition = field(form, "仓位上限（基础币）", input("text", previous?.max_position || ""));
+  const pmHint = node("p", undefined, "wide-field meta");
+  pmHint.setAttribute("role", "status");
+  form.append(pmHint);
   const leverage = field(form, "交易所当前杠杆", input("number", previous?.leverage || "1"));
   leverage.min = "1";
   leverage.max = "125";
@@ -526,22 +641,37 @@ function editStrategy(parent, accounts, route) {
     accountHint.hidden = !accountHint.textContent;
     const remote = Boolean(selected && selected.environment !== "simulation");
     const perpetual = market.value === "usdt_perpetual";
-    const bybitLive = remote && perpetual && selected.exchange === "bybit" && selected.environment === "live";
+    const livePerpetual = perpetual && selected?.environment === "live";
+    const bybitLive = livePerpetual && selected.exchange === "bybit";
+    const binancePM = livePerpetual && selected.exchange === "binance" && selected.portfolio_margin === true;
+    // Keep the existing sizing mode when editing a legacy PM route with both limits on.
+    const legacyPM = previous?.Account === account.value && previous.Market === market.value &&
+      !previous.margin_budget_only && previous.max_order_notional && previous.max_position;
+    const pmBudget = binancePM && (!legacyPM || !orderLimit.checked || !positionLimit.checked);
     automatic.disabled = budget.disabled = !bybitLive;
     const explicit = remote && !(bybitLive && automatic.checked);
     const limits = remote && !(bybitLive && budget.checked);
     mappings.disabled = !explicit;
     mappings.required = explicit && enabled.checked;
-    maxOrder.disabled = !remote;
-    maxOrder.required = limits && enabled.checked;
-    maxPosition.disabled = !remote || !perpetual;
-    maxPosition.required = limits && perpetual && enabled.checked;
-    leverage.disabled = margin.disabled = !perpetual;
+    orderLimit.parentElement.hidden = orderLimit.disabled = !binancePM;
+    positionLimit.parentElement.hidden = positionLimit.disabled = !binancePM;
+    maxOrder.disabled = !remote || (binancePM && !orderLimit.checked);
+    maxOrder.required = binancePM ? orderLimit.checked : limits && enabled.checked;
+    maxPosition.disabled = !remote || !perpetual || (binancePM && !positionLimit.checked);
+    maxPosition.required = binancePM ? positionLimit.checked : limits && perpetual && enabled.checked;
+    pmHint.hidden = !pmBudget;
+    pmHint.textContent = pmBudget ? "开仓使用实时可用保证金的 95%。启用的上限仍会校验，超限拒单；保存后仅影响新接收的信号。" : "";
+    leverage.disabled = !perpetual;
+    margin.disabled = !perpetual || binancePM;
+    margin.parentElement.hidden = binancePM;
     leverage.required = perpetual && enabled.checked;
-    amount.disabled = mode.value === "signal_quantity";
+    mode.parentElement.hidden = mode.disabled = pmBudget;
+    amount.parentElement.hidden = pmBudget;
+    amount.disabled = pmBudget || mode.value === "signal_quantity";
     amount.required = !amount.disabled;
+    return {binancePM, pmBudget};
   }
-  for (const control of [mode, account, market, enabled, automatic, budget]) control.onchange = refreshFields;
+  for (const control of [mode, account, market, enabled, automatic, budget, orderLimit, positionLimit]) control.onchange = refreshFields;
   if (route && !previous.quantity_mode) mode.value = "signal_quantity";
   refreshFields();
   form.onsubmit = async event => {
@@ -551,11 +681,18 @@ function editStrategy(parent, accounts, route) {
       message("请先选择已启用的账户", true);
       return;
     }
-    if (enabled.checked && selected?.environment === "live" && !confirm("保存并启用实盘策略？")) return;
+    const {binancePM, pmBudget} = refreshFields();
     const bybitAutomatic = !automatic.disabled && automatic.checked;
-    const marginBudgetOnly = !budget.disabled && budget.checked;
-    if (enabled.checked && marginBudgetOnly && mode.value !== "balance_percent") {
+    const bybitBudget = !budget.disabled && budget.checked;
+    if (enabled.checked && bybitBudget && mode.value !== "balance_percent") {
       message("仅使用保证金预算时，开仓数量模式须为余额百分比", true);
+      return;
+    }
+    if (binancePM && [maxOrder, maxPosition].some(control => {
+      const value = control.value.trim();
+      return !control.disabled && (!/^[0-9]{1,30}(\.[0-9]{1,18})?$/.test(value) || !/[1-9]/.test(value));
+    })) {
+      message("已启用的风控上限须填写大于 0 的数字", true);
       return;
     }
     const symbols = Object.create(null);
@@ -569,12 +706,14 @@ function editStrategy(parent, accounts, route) {
         symbols[pair[0]] = pair[1];
       }
     }
+    if (enabled.checked && selected?.environment === "live" && !confirm("保存并启用实盘策略？")) return;
     const binding = {...previous, ID: previous?.ID || "primary", Account: account.value, Market: market.value,
-      quantity_mode: mode.value, quantity_value: amount.disabled ? "" : amount.value,
-      auto_bybit_symbol: bybitAutomatic, margin_budget_only: marginBudgetOnly, symbols,
+      quantity_mode: pmBudget ? "balance_percent" : mode.value,
+      quantity_value: pmBudget ? "95" : amount.disabled ? "" : amount.value,
+      auto_bybit_symbol: bybitAutomatic, margin_budget_only: bybitBudget || pmBudget, symbols,
       max_order_notional: maxOrder.disabled ? "" : maxOrder.value.trim(),
       max_position: maxPosition.disabled ? "" : maxPosition.value.trim(),
-      margin_mode: margin.disabled ? "" : margin.value,
+      margin_mode: binancePM ? "cross" : margin.disabled ? "" : margin.value,
       leverage: leverage.disabled ? 0 : Number(leverage.value)};
     submit.disabled = true;
     try {
@@ -584,7 +723,7 @@ function editStrategy(parent, accounts, route) {
       await render();
       if (saved) {
         const box = node("div", undefined, "panel");
-        box.append(node("p", "请现在保存此 Secret，离开页面后无法再次查看。"), button("复制已保存的 Secret", () => copy(saved)));
+        box.append(node("p", "请妥善保存此 Secret；网关配置主密钥后，也可使用策略列表中的复制操作。"), button("复制已保存的 Secret", () => copy(saved)));
         content.prepend(box);
       }
       message("策略已保存");
@@ -602,7 +741,7 @@ function recoveryButton(candidate, parent) {
   else if (!candidate.quantity_percent && candidate.open_budget_cap) sizing += "，开仓最多 " + candidate.open_budget_cap + "%";
   const details = [candidate.strategy, candidate.account, candidate.symbol, candidate.action, sizing].join(" · ");
   const trigger = button("补下单", () => {
-    const dialog = node("dialog", undefined, "recovery-dialog");
+    const dialog = node("dialog", undefined, "console-dialog");
     dialog.setAttribute("aria-labelledby", "recovery-title");
     const heading = node("h2", "确认补下单");
     heading.id = "recovery-title";
@@ -890,7 +1029,8 @@ async function administration(parent) {
   }), "暂无管理员", "管理员列表");
   const actions = {admin_create: "新建管理员", admin_reset: "重置密码", admin_enable: "启用管理员",
     admin_disable: "停用管理员", account_enable: "启用交易账户", account_disable: "停用交易账户", strategy_create: "新建策略", strategy_update: "修改策略",
-    strategy_update_and_rotate_secret: "修改策略及轮换 Secret"};
+    strategy_update_and_rotate_secret: "修改策略并保存 Secret", strategy_secret_read: "读取策略 Secret",
+    strategy_secret_restore: "补录并读取策略 Secret"};
   parent.append(node("h2", "最近操作记录"));
   table(parent, ["时间（UTC）", "操作者", "操作", "对象", "结果"], records.reverse().map(record => [
     record.created_at, record.actor, actions[record.operation] || record.operation, record.target,

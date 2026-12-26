@@ -151,6 +151,8 @@ Binance Demo 与 Bybit Testnet 的 USDT 永续接受 `reverse_short`（由多转
 
 PM 账户使用 PAPI 查询持仓、可用保证金和订单，并提交订单或撤单。双向持仓账户的委托带有明确的 `LONG` 或 `SHORT`。同一标的同时持有多腿和空腿时，网关拒绝自动执行。单向模式的平仓使用 ReduceOnly。两种模式的反转都等待原仓成交且复核空仓。PM 仅使用全仓，路由杠杆须与交易所设置一致。开仓时对账户级可用保证金和 USDT 资金同时校验。
 
+在管理台「策略」中，Binance PM 的**单笔名义金额上限**和**最大仓位限制**可独立启停。新策略默认关闭两个上限，开仓按实时可用保证金的 95% 计算。打开任一上限后超限拒单，不会自动缩量。保存立即用于新告警，已入队订单保留原路由。见[账户、路由和数量](docs/wiki/Accounts-and-Sizing.md#binance-组合保证金pm实盘永续)。
+
 [Binance Portfolio Margin API](https://developers.binance.com/zh-CN/docs/catalog/advanced-trading-derivatives-trading-portfolio-margin/api/rest-api/account)
 
 
@@ -165,7 +167,7 @@ PM 账户使用 PAPI 查询持仓、可用保证金和订单，并提交订单�
 
 通知中的可选 `reason` 和 `trigger_price` 用于显示策略触发来源与价格。发送失败最多尝试 5 次，默认间隔约 1 分钟。服务在机器人已收到消息但未确认时重试，可能产生重复通知。以 `signal_id` 区分事件。参见 [飞书机器人说明](https://open.feishu.cn/document/client-docs/bot-v3/add-custom-bot)。
 
-可在同一私有环境文件配置 `TG_FEISHU_SYMBOL_NAMES` 为 JSON 对象，将 `source_ticker`（例如 `SSE:600000`）映射为飞书展示名称。未命中使用告警的 `source_name`。这两个字段只用于展示，订单路由读取 `symbol`。
+可在同一私有环境文件配置 `TG_FEISHU_SYMBOL_NAMES` 为 JSON 对象，将 `source_ticker`（普通告警用 `symbol`）映射为飞书展示名称。完整代码优先，未命中时尝试沪深港实时／`_DLY` 前缀和港股数字代码的前导零别名，例如 `HKEX_DLY:700` 可匹配 `HKEX:00700`。仍未命中时使用告警的 `source_name`。名称和别名仅用于展示，不改变告警中的原始代码或交易路由。
 
 
 ### 按百分比下单与全平

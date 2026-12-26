@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"golang.org/x/crypto/bcrypt"
+	"trading-gateway/internal/security"
 )
 
 const consoleCookie = "__Host-tg-console"
@@ -40,7 +41,7 @@ type consoleAuth struct {
 	hashes chan struct{}
 }
 
-func WebConsole(admin http.Handler, db *sql.DB, token string, channels map[string][32]byte, origin string, recovery ...*OrderRecovery) (http.Handler, error) {
+func WebConsole(admin http.Handler, db *sql.DB, token string, channels map[string][32]byte, vault *security.Vault, origin string, recovery ...*OrderRecovery) (http.Handler, error) {
 	u, err := url.Parse(origin)
 	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.Path != "" ||
 		u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || origin != "https://"+u.Host || token == "" {
@@ -55,7 +56,7 @@ func WebConsole(admin http.Handler, db *sql.DB, token string, channels map[strin
 	if len(recovery) > 0 {
 		orders = recovery[0]
 	}
-	return consoleHandler(admin, db, token, channels, auth, orders), nil
+	return consoleHandler(admin, db, token, channels, vault, auth, orders), nil
 }
 
 func InitConsoleAdmin(ctx context.Context, db *sql.DB, username, password string) error {

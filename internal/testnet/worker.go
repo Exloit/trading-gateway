@@ -239,8 +239,9 @@ func (w *Worker) prepare(venue Venue, input alert, route webhook.Binding, requir
 		return exchange.OrderRequest{}, errors.New("unrecognized route symbol")
 	}
 	marginBudgetOnly := route.MarginBudgetOnly
-	if marginBudgetOnly && (w.environment != "live" || w.exchange != "bybit" || route.Market != "usdt_perpetual") {
-		return exchange.OrderRequest{}, errors.New("margin budget only requires a Bybit live perpetual route")
+	binancePM := w.exchange == "binance" && w.portfolioMargin
+	if marginBudgetOnly && (w.environment != "live" || route.Market != "usdt_perpetual" || (w.exchange != "bybit" && !binancePM)) {
+		return exchange.OrderRequest{}, errors.New("margin budget only requires a Bybit or Binance Portfolio Margin live perpetual route")
 	}
 	limit := decimal.Zero
 	if route.MaxOrderNotional != "" || !marginBudgetOnly {
@@ -265,8 +266,8 @@ func (w *Worker) prepare(venue Venue, input alert, route webhook.Binding, requir
 	maxPosition := decimal.Zero
 	if route.MaxPosition != "" {
 		maxPosition, err = decimal.NewFromString(route.MaxPosition)
-		if err != nil {
-			return exchange.OrderRequest{}, err
+		if err != nil || !maxPosition.IsPositive() {
+			return exchange.OrderRequest{}, errors.New("invalid position limit")
 		}
 	}
 	perpetual := route.Market == "usdt_perpetual"

@@ -9,17 +9,19 @@ import (
 	"net/http"
 	"sort"
 	"strconv"
+
+	"trading-gateway/internal/security"
 )
 
 //go:embed console/*
 var consoleAssets embed.FS
 
 // Console is intended for a separate opt-in IPv4 loopback listener.
-func Console(admin http.Handler, db *sql.DB, token string, channels map[string][32]byte) http.Handler {
-	return consoleHandler(admin, db, token, channels, nil, nil)
+func Console(admin http.Handler, db *sql.DB, token string, channels map[string][32]byte, vault *security.Vault) http.Handler {
+	return consoleHandler(admin, db, token, channels, vault, nil, nil)
 }
 
-func consoleHandler(admin http.Handler, db *sql.DB, token string, channels map[string][32]byte, auth *consoleAuth, recovery *OrderRecovery) http.Handler {
+func consoleHandler(admin http.Handler, db *sql.DB, token string, channels map[string][32]byte, vault *security.Vault, auth *consoleAuth, recovery *OrderRecovery) http.Handler {
 	assets, err := fs.Sub(consoleAssets, "console")
 	if err != nil {
 		panic(err)
@@ -46,6 +48,7 @@ func consoleHandler(admin http.Handler, db *sql.DB, token string, channels map[s
 	mux.HandleFunc("GET /api/v1/strategies", forward)
 	mux.HandleFunc("POST /api/v1/strategies", forward)
 	mux.HandleFunc("PUT /api/v1/strategies/{id}", forward)
+	mux.HandleFunc("POST /console-api/strategies/{id}/copy-secret", copyStrategySecret(db, vault))
 	mux.HandleFunc("GET /console-api/local-accounts", list(db, `SELECT rowid,id,id,'local','simulation','',0,1,'',''
 FROM simulated_accounts WHERE rowid > ? ORDER BY rowid LIMIT ?`, scanAccount))
 	mux.HandleFunc("GET /console-api/exchange-positions", forward)

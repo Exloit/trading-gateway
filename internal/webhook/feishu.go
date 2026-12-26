@@ -16,7 +16,10 @@ import (
 	"unicode"
 )
 
-var feishuHook = regexp.MustCompile(`^/open-apis/bot/v2/hook/[0-9A-Fa-f-]{36}$`)
+var (
+	feishuHook    = regexp.MustCompile(`^/open-apis/bot/v2/hook/[0-9A-Fa-f-]{36}$`)
+	hkexShareCode = regexp.MustCompile(`^[0-9]{1,5}$`)
+)
 
 type FeishuSender struct {
 	db          *sql.DB
@@ -97,6 +100,49 @@ func (f *FeishuSender) Tick(ctx context.Context, now time.Time) error {
 	return err
 }
 
+func (f *FeishuSender) symbolName(ticker, fallback string) string {
+	if name := f.symbolNames[ticker]; name != "" {
+		return name
+	}
+	exchange, code, ok := strings.Cut(ticker, ":")
+	if !ok || code == "" {
+		return fallback
+	}
+	base, delayed := strings.CutSuffix(exchange, "_DLY")
+	if base != "SSE" && base != "SZSE" && base != "HKEX" {
+		return fallback
+	}
+	otherFeed := base
+	if !delayed {
+		otherFeed += "_DLY"
+	}
+
+	digits := ""
+	if base == "HKEX" && hkexShareCode.MatchString(code) {
+		digits = strings.TrimLeft(code, "0")
+	}
+	// Prefer aliases on the incoming feed before crossing to the other feed.
+	for _, feed := range [2]string{exchange, otherFeed} {
+		prefix := feed + ":"
+		if feed != exchange {
+			if name := f.symbolNames[prefix+code]; name != "" {
+				return name
+			}
+		}
+		if digits != "" {
+			for alias := digits; len(alias) <= 5; alias = "0" + alias {
+				if alias == code {
+					continue
+				}
+				if name := f.symbolNames[prefix+alias]; name != "" {
+					return name
+				}
+			}
+		}
+	}
+	return fallback
+}
+
 func (f *FeishuSender) formatAlert(strategy, payload string) (string, error) {
 	if channel, ok := strings.CutPrefix(strategy, notificationPrefix); ok {
 		var n notification
@@ -106,11 +152,7 @@ func (f *FeishuSender) formatAlert(strategy, payload string) (string, error) {
 		msg := fmt.Sprintf("TradingView 普通告警\n频道：%s\n%s\n%s\n时间：%s", channel, n.Title, n.Message, n.Timestamp.Format(time.RFC3339))
 		if n.Symbol != "" {
 			msg += "\n标的：" + n.Symbol
-			name := f.symbolNames[n.Symbol]
-			if name == "" {
-				name = n.SourceName
-			}
-			if name != "" {
+			if name := f.symbolName(n.Symbol, n.SourceName); name != "" {
 				msg += "\n品种名称：" + name
 			}
 		}
@@ -123,11 +165,7 @@ func (f *FeishuSender) formatAlert(strategy, payload string) (string, error) {
 	msg := fmt.Sprintf("TradingGateway 已接收信号\n策略：%s\n标的：%s\n操作：%s\n信号：%s\n时间：%s",
 		strategy, sig.Symbol, sig.Action, sig.ID, sig.Timestamp.UTC().Format(time.RFC3339))
 	if sig.SourceTicker != "" {
-		name := f.symbolNames[sig.SourceTicker]
-		if name == "" {
-			name = sig.SourceName
-		}
-		if name != "" {
+		if name := f.symbolName(sig.SourceTicker, sig.SourceName); name != "" {
 			msg += "\n股票名称：" + name
 		}
 		msg += "\n来源代码：" + sig.SourceTicker

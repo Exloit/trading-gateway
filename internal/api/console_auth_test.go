@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"trading-gateway/internal/exchange"
+	"trading-gateway/internal/security"
 	"trading-gateway/internal/storage"
 )
 
@@ -26,14 +27,18 @@ func TestWebConsoleAuthentication(t *testing.T) {
 	if err := InitConsoleAdmin(ctx, db, "owner", "fixture-password-123"); err != nil {
 		t.Fatal(err)
 	}
+	vault, err := security.NewVault("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")
+	if err != nil {
+		t.Fatal(err)
+	}
 	admin := http.NewServeMux()
 	spotReads := 0
-	Register(admin, db, "private", nil, nil, nil, func(context.Context) ([]exchange.SpotAccount, error) {
+	Register(admin, db, "private", vault, nil, nil, func(context.Context) ([]exchange.SpotAccount, error) {
 		spotReads++
 		return []exchange.SpotAccount{{AccountID: "fixture-demo", Exchange: "binance", Environment: "demo", Status: "ready",
 			Assets: []exchange.SpotAsset{{Asset: "USDT", Total: "5", Available: "0"}}}}, nil
 	})
-	handler, err := WebConsole(admin, db, "private", nil, "https://admin.example")
+	handler, err := WebConsole(admin, db, "private", nil, vault, "https://admin.example")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -133,6 +138,25 @@ func TestWebConsoleAuthentication(t *testing.T) {
 		t.Fatalf("audit count=%d, error=%v", audited, err)
 	}
 
+	const copyPath = "/console-api/strategies/audit-test/copy-secret"
+	if result := request("POST", copyPath, origin, "", "", nil); result.Code != 401 {
+		t.Fatalf("anonymous strategy secret copy: %d", result.Code)
+	}
+	if result := request("POST", copyPath, origin, "", "", cookies); result.Code != 403 {
+		t.Fatalf("strategy secret copy without CSRF: %d", result.Code)
+	}
+	if result := request("POST", copyPath, "https://other.example", csrf, "", cookies); result.Code != 403 {
+		t.Fatalf("cross-origin strategy secret copy: %d", result.Code)
+	}
+	copied := request("POST", copyPath, origin, csrf, "", cookies)
+	var payload map[string]string
+	if err := json.NewDecoder(copied.Body).Decode(&payload); err != nil || copied.Code != 200 ||
+		copied.Header().Get("Cache-Control") != "no-store" || payload["secret"] != "public-test-fixture-with-32-characters" {
+		t.Fatalf("authenticated strategy Secret response did not verify: %d, %v", copied.Code, err)
+	}
+	if err := db.QueryRow("SELECT count(*) FROM console_audit WHERE actor='owner' AND operation='strategy_secret_read' AND target='audit-test'").Scan(&audited); err != nil || audited != 1 {
+		t.Fatalf("Secret read audit count=%d, error=%v", audited, err)
+	}
 	if result := request("POST", "/console-api/logout", origin, csrf, "", cookies); result.Code != 204 {
 		t.Fatalf("logout: %d %s", result.Code, result.Body)
 	}
