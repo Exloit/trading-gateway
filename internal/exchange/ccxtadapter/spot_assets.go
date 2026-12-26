@@ -10,7 +10,6 @@ import (
 	"regexp"
 	"time"
 
-	ccxt "github.com/ccxt/ccxt/go/v4"
 	"github.com/shopspring/decimal"
 	"trading-gateway/internal/exchange"
 )
@@ -66,29 +65,11 @@ func readSpotAssets(parent context.Context, httpClient *http.Client, venue, envi
 			assets, err = nil, errSpotWalletUnavailable
 		}
 	}()
-	host := ""
-	switch venue {
-	case "binance":
-		switch environment {
-		case "live", "live_pm":
-			environment = "live" // New's spot client uses the ordinary spot endpoint.
-			host = "api.binance.com"
-		case "demo":
-			host = "demo-api.binance.com"
-		}
-	case "bybit":
-		switch environment {
-		case "live":
-			host = "api.bybit.com"
-		case "testnet":
-			host = "api-testnet.bybit.com"
-		}
-	}
-	if host == "" {
+	host, signer := spotWalletEndpoint(venue, environment)
+	if signer == nil {
 		return nil, errors.New("unsupported spot wallet venue or environment")
 	}
-	adapter, err := New(venue, false, environment, credentials)
-	if err != nil {
+	if credentials.Key == "" || credentials.Secret == "" {
 		return nil, errSpotWalletUnavailable
 	}
 	ctx, cancel := context.WithTimeout(parent, spotWalletTimeout)
@@ -96,18 +77,15 @@ func readSpotAssets(parent context.Context, httpClient *http.Client, venue, envi
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	switch client := adapter.client.(type) {
-	case *ccxt.Binance:
+	if venue == "binance" {
 		var response binanceSpotWallet
-		if err := spotWalletGET(ctx, httpClient, host, binanceWalletPath, client.Sign("account", []string{"private"}, http.MethodGet), &response); err != nil {
+		signed := signer().signedGET(credentials, "account", nil)
+		if err := spotWalletGET(ctx, httpClient, host, binanceWalletPath, signed, &response); err != nil {
 			return nil, err
 		}
 		return parseBinanceSpotWallet(response)
-	case *ccxt.Bybit:
-		return readBybitSpotWallet(ctx, httpClient, host, client)
-	default:
-		return nil, errSpotWalletUnavailable
 	}
+	return readBybitSpotWallet(ctx, httpClient, host, signer(), credentials)
 }
 
 func spotWalletGET(ctx context.Context, client *http.Client, host, path string, signed map[string]any, target any) error {
@@ -192,11 +170,9 @@ type bybitSpotWallet struct {
 	} `json:"result"`
 }
 
-func readBybitSpotWallet(ctx context.Context, httpClient *http.Client, host string, client *ccxt.Bybit) ([]exchange.SpotAsset, error) {
+func readBybitSpotWallet(ctx context.Context, httpClient *http.Client, host string, signer *spotWalletSigner, credentials Credentials) ([]exchange.SpotAsset, error) {
 	get := func(path string, params map[string]any, target any) error {
-		// New configured the same signed header normalization as the trading
-		// adapter. In particular the recv-window header is a string, not *string.
-		signed := client.DerivedExchange.Sign(path[1:], []string{"private"}, http.MethodGet, params)
+		signed := signer.signedGET(credentials, path[1:], params)
 		return spotWalletGET(ctx, httpClient, host, path, signed, target)
 	}
 	var response bybitSpotWallet
